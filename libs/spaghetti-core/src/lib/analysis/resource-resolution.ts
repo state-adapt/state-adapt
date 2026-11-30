@@ -64,11 +64,12 @@ export function resolveResource(
   checker: ts.TypeChecker,
   analyzedFiles: ReadonlySet<ts.SourceFile>,
   maxDepth = defaultMaxResourceTraceDepth,
+  writesBinding = false,
 ): ResolvedResource {
   const expression = unwrap(target);
   const identifier = displayIdentifier(expression);
   const name = identifier?.text ?? expression.getText(sourceFile);
-  const traced = traceValue(expression, {
+  const context: TraceContext = {
     checker,
     analyzedFiles,
     scopes,
@@ -76,7 +77,11 @@ export function resolveResource(
     active: new Set(),
     depth: 0,
     maxDepth,
-  });
+  };
+  const traced =
+    writesBinding && ts.isIdentifier(expression)
+      ? traceIdentifier(expression, context, true)
+      : traceValue(expression, context);
   const origins = distinctOrigins(
     traced.origins.map(origin =>
       origin.kind === 'unknown' && !origin.node && traced.fallback
@@ -189,7 +194,11 @@ function traceValue(expression: ts.Expression, context: TraceContext): TraceResu
   return unknown();
 }
 
-function traceIdentifier(identifier: ts.Identifier, context: TraceContext): TraceResult {
+function traceIdentifier(
+  identifier: ts.Identifier,
+  context: TraceContext,
+  writesBinding = false,
+): TraceResult {
   let symbol = context.checker.getSymbolAtLocation(identifier);
   if (!symbol) return unknown();
   const localScope = resolveDeclaration(
@@ -249,14 +258,18 @@ function traceIdentifier(identifier: ts.Identifier, context: TraceContext): Trac
           node: declaration,
           declarationNode: declaration,
           scopeDistance,
-          ...(parameterIndex >= 0 ? { parameterIndex } : {}),
+          ...(!writesBinding && parameterIndex >= 0 ? { parameterIndex } : {}),
         },
       ],
       fallback: { node: declaration, scopeDistance },
     };
   }
 
-  if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
+  if (
+    !writesBinding &&
+    ts.isVariableDeclaration(declaration) &&
+    declaration.initializer
+  ) {
     const traced = traceValue(declaration.initializer, context);
     return {
       ...withMinimumScope(traced, scopeDistance),
@@ -567,6 +580,7 @@ function containingScope(node: ts.Node | undefined): ts.Node | undefined {
 }
 
 function displayIdentifier(expression: ts.Expression): ts.Identifier | undefined {
+  expression = unwrap(expression);
   if (ts.isIdentifier(expression)) return expression;
   if (ts.isPropertyAccessExpression(expression)) {
     if (

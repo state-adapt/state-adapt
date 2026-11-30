@@ -131,6 +131,17 @@ function isPrivateToBoundary(
   functions: Map<string, FunctionDraft>,
 ): boolean {
   const origins = command.resourceProvenance?.origins;
+  if (command.writesBinding)
+    return Boolean(
+      origins?.length &&
+        origins.every(
+          origin =>
+            origin.kind === 'declaration' &&
+            origin.location?.filePath === boundary.location.filePath &&
+            contains(boundary.location, origin.location),
+        ),
+    );
+
   const occurrence =
     command.callPath.find(hop => hop.caller === boundary.functionId)?.callLocation ??
     command.location;

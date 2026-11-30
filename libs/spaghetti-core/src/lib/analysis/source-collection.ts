@@ -19,6 +19,7 @@ import {
   callTarget,
   detectCommand,
   directCallCommandLocation,
+  isOuterExpression,
 } from './command-detection';
 import { functionName, isFunction, locationOf } from './ast';
 import { directScoreBreakdown, scoringConfig } from './scoring';
@@ -450,6 +451,7 @@ function createDirectCommand(
     api?: string;
     recognizer?: string;
     call?: string;
+    callTarget?: CommandDraft['callTarget'];
     external?: boolean;
   },
   node: ts.Node,
@@ -462,6 +464,16 @@ function createDirectCommand(
   functionSize: number,
 ): CommandDraft {
   const location = locationOf(node, sourceFile);
+  let bindingTarget = detected.target;
+  while (bindingTarget && isOuterExpression(bindingTarget))
+    bindingTarget = bindingTarget.expression;
+  const writesBinding = Boolean(
+    bindingTarget &&
+      ts.isIdentifier(bindingTarget) &&
+      (detected.kind === 'assignment' ||
+        detected.kind === 'increment' ||
+        detected.kind === 'decrement'),
+  );
   const resolution = detected.target
     ? resolveResource(
         detected.target,
@@ -471,6 +483,7 @@ function createDirectCommand(
         checker,
         analyzedFiles,
         options.maxResourceTraceDepth,
+        writesBinding,
       )
     : undefined;
   const distance: Distance = {
@@ -510,6 +523,7 @@ function createDirectCommand(
     callPath: [],
     distance,
     resourceDistance,
+    ...(writesBinding ? { writesBinding: true } : {}),
     restElements: resolution?.restElements ?? [],
     ...(resolution?.truncated ? { resourceTraceTruncated: true } : {}),
     score: scoreBreakdown.total,
@@ -518,6 +532,7 @@ function createDirectCommand(
     ...(detected.api ? { api: detected.api } : {}),
     ...(detected.recognizer ? { recognizer: detected.recognizer } : {}),
     ...(detected.call ? { call: detected.call } : {}),
+    ...(detected.callTarget ? { callTarget: detected.callTarget } : {}),
     ...(external ? { external: true } : {}),
     ...(resolution?.declaration ? { declaration: resolution.declaration } : {}),
     ...(resolution ? { resourceProvenance: resolution.provenance } : {}),

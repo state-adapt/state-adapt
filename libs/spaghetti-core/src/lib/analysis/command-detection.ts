@@ -18,6 +18,7 @@ export function detectCommand(
       api?: string;
       recognizer?: string;
       call?: string;
+      callTarget?: SourceLocation;
       external?: boolean;
     }
   | undefined {

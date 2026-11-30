@@ -30,6 +30,8 @@ export interface CommandDraft extends Command {
   restElements: RestElementBinding[];
   /** Internal signal that resource provenance reached its configured trace limit. */
   resourceTraceTruncated?: boolean;
+  /** A write to the binding itself, not to the value held by it. */
+  writesBinding?: boolean;
 }
 export interface AllocationEscape {
   allocation: SourceLocation;

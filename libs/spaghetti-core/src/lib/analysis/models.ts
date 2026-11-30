@@ -102,6 +102,8 @@ export interface Command {
   recognizer?: string;
   /** Stable source-level name for a call, such as `notify` or `event.preventDefault`. */
   call?: string;
+  /** Declaration of the called API operation, not the receiver instance. */
+  callTarget?: SourceLocation;
   /** The command targets a resource or implementation outside the analyzed program. */
   external?: boolean;
   declaration?: Declaration;

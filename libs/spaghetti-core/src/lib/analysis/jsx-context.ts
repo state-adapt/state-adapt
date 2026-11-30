@@ -11,8 +11,14 @@ export function stripFunctionDraft(fn: FunctionDraft): FunctionAnalysis {
     location: fn.location,
     size: fn.size,
     commands: fn.commands.map(command => {
-      const { resourceDistance, restElements, resourceTraceTruncated, ...publicCommand } =
-        command;
+      const {
+        resourceDistance,
+        restElements,
+        resourceTraceTruncated,
+        writesBinding,
+        ...publicCommand
+      } = command;
+      void writesBinding;
       void resourceDistance;
       void restElements;
       void resourceTraceTruncated;

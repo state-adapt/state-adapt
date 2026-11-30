@@ -1,5 +1,5 @@
 import * as ts from 'typescript';
-import { isFunction } from './ast';
+import { isFunction, locationOf } from './ast';
 
 export function discardedCall(
   call: ts.CallExpression,
@@ -7,28 +7,59 @@ export function discardedCall(
   recognizedApi: boolean,
 ) {
   const expression = unwrapExpression(call.expression as ts.Expression);
-  const externalImplementation = hasExternalImplementation(call, checker);
-  const callTarget = callReceiver(call.expression);
+  const signature = checker.getResolvedSignature(call)?.declaration;
+  const receiver = callReceiver(call.expression);
   const externalMethod =
     !ts.isIdentifier(expression) &&
-    externalImplementation &&
+    !!receiver &&
     !recognizedApi &&
-    callTarget !== undefined &&
-    isThisMember(callTarget);
-  const receiver = externalMethod ? undefined : callTarget;
+    !!signature &&
+    isExternalMethod(signature);
+  // Use the method symbol, not the selected overload or the receiver spelling.
+  const method = externalMethod ? checker.getSymbolAtLocation(expression) : undefined;
+  const operation = method?.valueDeclaration ?? method?.declarations?.[0];
   return {
     kind: 'discarded-call' as const,
     ...(receiver ? { target: receiver } : {}),
     call: callName(call.expression),
-    external: ts.isIdentifier(expression) ? externalImplementation : externalMethod,
+    ...(operation
+      ? { callTarget: locationOf(operation, operation.getSourceFile()) }
+      : {}),
+    external: ts.isIdentifier(expression)
+      ? hasExternalImplementation(signature)
+      : externalMethod,
   };
 }
 
-function isThisMember(expression: ts.Expression): boolean {
-  let current = unwrapExpression(expression);
-  while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current))
-    current = unwrapExpression(current.expression);
-  return current.kind === ts.SyntaxKind.ThisKeyword;
+// External implementation and receiver value provenance are different questions.
+function isExternalMethod(
+  declaration: NonNullable<ts.Signature['declaration']>,
+): boolean {
+  if (!hasExternalImplementation(declaration)) return false;
+  const source = declaration.getSourceFile();
+  if (!source.isDeclarationFile) {
+    let node: ts.Node | undefined = declaration;
+    while (
+      node &&
+      !(
+        ts.canHaveModifiers(node) &&
+        ts
+          .getModifiers(node)
+          ?.some(modifier => modifier.kind === ts.SyntaxKind.DeclareKeyword)
+      )
+    )
+      node = node.parent;
+    if (!node) return false;
+  }
+  const parent = declaration.parent;
+  // Native collection operations mutate their receiver, not the outside world.
+  return !(
+    source.hasNoDefaultLib &&
+    ts.isInterfaceDeclaration(parent) &&
+    ['Array', 'ReadonlyArray', 'Map', 'Set', 'WeakMap', 'WeakSet'].includes(
+      parent.name.text,
+    )
+  );
 }
 
 function callReceiver(expression: ts.LeftHandSideExpression): ts.Expression | undefined {
@@ -56,11 +87,7 @@ function callName(expression: ts.LeftHandSideExpression): string {
   return unwrapped.getText();
 }
 
-function hasExternalImplementation(
-  call: ts.CallExpression,
-  checker: ts.TypeChecker,
-): boolean {
-  const declaration = checker.getResolvedSignature(call)?.declaration;
+function hasExternalImplementation(declaration: ts.Signature['declaration']): boolean {
   if (!declaration || declaration.getSourceFile().isDeclarationFile) return true;
   return !isFunction(declaration) || !declaration.body;
 }
