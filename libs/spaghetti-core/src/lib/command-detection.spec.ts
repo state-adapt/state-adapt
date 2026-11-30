@@ -116,10 +116,11 @@ class Component {
     expect(external).toMatchObject({
       kind: 'discarded-call',
       call: 'this.external.mutate',
+      resource: 'external',
       external: true,
-      distance: { declarationLine: 0, scope: 0, file: 0, folder: 0 },
+      declaration: { name: 'external', kind: 'parameter' },
+      distance: { declarationLine: 4, scope: 0, file: 0, folder: 0 },
     });
-    expect(external?.resource).toBeUndefined();
   });
 
   it('detects every command kind without traversing into nested functions', () => {
