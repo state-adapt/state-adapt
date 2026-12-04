@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as ts from 'typescript';
 
-import { analyzeFile, analyzeProject } from './spaghetti-analysis';
+import { AnalysisOptions, analyzeFile, analyzeProject } from './spaghetti-analysis';
 import { CommandRecognizer } from './recognizers';
 
 describe('spaghetti scoring', () => {
@@ -59,22 +59,22 @@ function update() {
     expect(commands.map(command => command.scoreBreakdown.base)).toEqual([40, 7]);
   });
 
-  it('adds the default external penalty unless an API penalty replaces it', () => {
+  it('adds the default global penalty unless an API penalty replaces it', () => {
     const source = 'declare function send(): void; function run() { send(); }';
-    const external = analyzeFile(source, 'external.ts', {
+    const unconfigured = analyzeFile(source, 'global.ts', {
       scoring: {
         declarationLineDistanceWeight: 0,
         scopeCrossingWeight: 0,
       },
     }).functions.find(fn => fn.name === 'run')?.commands[0];
-    const configured = analyzeFile(source, 'external.ts', {
+    const configured = analyzeFile(source, 'global.ts', {
       apis: [{ name: 'App.send', calls: ['send'], penalty: 5 }],
       scoring: { declarationLineDistanceWeight: 0, scopeCrossingWeight: 0 },
     }).functions.find(fn => fn.name === 'run')?.commands[0];
 
-    expect(external?.scoreBreakdown).toMatchObject({ base: 1, external: 100 });
-    expect(external?.score).toBe(101);
-    expect(configured?.scoreBreakdown).toMatchObject({ base: 5, external: 0 });
+    expect(unconfigured?.scoreBreakdown).toMatchObject({ base: 1, global: 100 });
+    expect(unconfigured?.score).toBe(101);
+    expect(configured?.scoreBreakdown).toMatchObject({ base: 5, global: 0 });
     expect(configured?.score).toBe(5);
   });
 

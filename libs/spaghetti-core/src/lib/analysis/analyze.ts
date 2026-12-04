@@ -20,13 +20,19 @@ import { expandCommands, functionsReachingCycles } from './graph';
 import {
   addDistance,
   inheritScoreBreakdown,
-  locationStartKey,
+  locationRangeKey,
   scoringConfig,
 } from './scoring';
 import { stripFunctionDraft } from './jsx-context';
-import { ResolvedResource, resolveResource } from './resource-resolution';
+import {
+  followPropertyPath,
+  ResolvedResource,
+  resolveResource,
+  withRemainingPropertyPath,
+} from './resource-resolution';
 import { apiConfiguration } from './recognizer-config';
 import { locationOf } from './ast';
+import { AnalysisFacts, collectAnalysisFacts } from './analysis-facts';
 
 export function analyzeFunction(
   sourceText: string,
@@ -132,14 +138,15 @@ function analyzeSourceFiles(
   options: AnalysisOptions,
 ): FileAnalysis[] {
   const analyzedFiles = new Set(sourceFiles);
+  const facts = collectAnalysisFacts(sourceFiles, checker, options.libraryResults);
   const drafts = sourceFiles.map(sourceFile =>
-    createFileDraft(sourceFile, options, checker, analyzedFiles),
+    createFileDraft(sourceFile, options, checker, analyzedFiles, facts),
   );
   const allFunctions = drafts.flatMap(file => file.functions);
   const byId = new Map(allFunctions.map(fn => [fn.functionId, fn]));
   const fileBySource = new Map(drafts.map(file => [file.sourceFile, file]));
   const edges = new Map<string, CallEdge[]>();
-  const resolvedCallStarts = new Map<string, Set<string>>();
+  const resolvedCallSpans = new Map<string, Set<string>>();
   const scoring = scoringConfig(options);
   allFunctions.forEach(caller => {
     const callerFile = fileBySource.get(caller.sourceFile);
@@ -173,15 +180,25 @@ function analyzeSourceFiles(
           callee,
           checker,
           analyzedFiles,
+          facts,
+          options.maxResourceTraceDepth,
+        ),
+        constructorArgument: constructorArgumentResolver(
+          call.node,
+          caller,
+          callee,
+          checker,
+          analyzedFiles,
+          facts,
           options.maxResourceTraceDepth,
         ),
       });
       edges.set(caller.functionId, callerEdges);
-      const starts = resolvedCallStarts.get(caller.functionId) ?? new Set<string>();
-      starts.add(locationStartKey(call.location));
+      const spans = resolvedCallSpans.get(caller.functionId) ?? new Set<string>();
+      spans.add(locationRangeKey(call.location));
       if (call.directCommandLocation)
-        starts.add(locationStartKey(call.directCommandLocation));
-      resolvedCallStarts.set(caller.functionId, starts);
+        spans.add(locationRangeKey(call.directCommandLocation));
+      resolvedCallSpans.set(caller.functionId, spans);
     });
   });
   const cyclicOrReachable = functionsReachingCycles(edges, allFunctions);
@@ -190,10 +207,13 @@ function analyzeSourceFiles(
     { commands: CommandDraft[]; truncated: boolean }
   >();
   allFunctions.forEach(fn => {
-    const resolved = resolvedCallStarts.get(fn.functionId);
+    // A resolved call's own discarded-call command is replaced by its expansion.
+    // Commands on its result, such as `pick(state).x = 1`, start at the same
+    // position but span more, so they are kept.
+    const resolved = resolvedCallSpans.get(fn.functionId);
     if (resolved)
       fn.directCommands = fn.directCommands.filter(
-        command => !resolved.has(locationStartKey(command.location)),
+        command => !resolved.has(locationRangeKey(command.location)),
       );
   });
   allFunctions.forEach(fn => {
@@ -236,11 +256,10 @@ function scoreDirectDiscardedCall(
   hop: CommandHop,
   scoring: ReturnType<typeof scoringConfig>,
 ): boolean {
-  const starts = new Set([locationStartKey(call.location)]);
-  if (call.directCommandLocation)
-    starts.add(locationStartKey(call.directCommandLocation));
+  const spans = new Set([locationRangeKey(call.location)]);
+  if (call.directCommandLocation) spans.add(locationRangeKey(call.directCommandLocation));
   const command = caller.directCommands.find(
-    item => item.kind === 'discarded-call' && starts.has(locationStartKey(item.location)),
+    item => item.kind === 'discarded-call' && spans.has(locationRangeKey(item.location)),
   );
   if (!command) return false;
   // The direct call may already include some of the same definition distance
@@ -285,30 +304,35 @@ function weightedCallBoundary(
  * parameter origin, so each parameter is resolved on first use and remembered.
  */
 function argumentResolver(
-  call: ts.CallExpression,
+  call: ts.CallExpression | ts.NewExpression,
   caller: FunctionDraft,
   callee: FunctionDraft,
   checker: ts.TypeChecker,
   analyzedFiles: ReadonlySet<ts.SourceFile>,
+  facts: AnalysisFacts,
   maxResourceTraceDepth: number | undefined,
 ): CallEdge['argument'] {
   if (ts.isSourceFile(callee.node)) return () => undefined;
   const parameters = callee.node.parameters;
-  const firstSpreadArgumentIndex = call.arguments.findIndex(ts.isSpreadElement);
+  const firstSpreadArgumentIndex = (call.arguments ?? []).findIndex(ts.isSpreadElement);
   const resolved = new Map<string, ResolvedResource | undefined>();
-  return (parameterIndex, restElementIndex) => {
-    const key = `${parameterIndex}:${String(restElementIndex)}`;
+  return (parameterIndex, restElementIndex, propertyPath = []) => {
+    const key = `${parameterIndex}:${String(restElementIndex)}:${JSON.stringify(
+      propertyPath,
+    )}`;
     if (resolved.has(key)) return resolved.get(key);
     const resource = resolveArgument(
       parameters[parameterIndex],
       parameterIndex,
       restElementIndex,
+      propertyPath,
       firstSpreadArgumentIndex,
       call,
       caller,
       callee,
       checker,
       analyzedFiles,
+      facts,
       maxResourceTraceDepth,
     );
     resolved.set(key, resource);
@@ -316,16 +340,126 @@ function argumentResolver(
   };
 }
 
-function resolveArgument(
-  parameter: ts.ParameterDeclaration | undefined,
-  parameterIndex: number,
-  restElementIndex: number | null | undefined,
-  firstSpreadArgumentIndex: number,
-  call: ts.CallExpression,
+/**
+ * A method reads constructor parameters through `this`. When the call's receiver
+ * traces back to `new C(...)` for the method's own class, those parameters are
+ * supplied by that `new` expression's arguments.
+ */
+function constructorArgumentResolver(
+  call: ts.CallExpression | ts.NewExpression,
   caller: FunctionDraft,
   callee: FunctionDraft,
   checker: ts.TypeChecker,
   analyzedFiles: ReadonlySet<ts.SourceFile>,
+  facts: AnalysisFacts,
+  maxResourceTraceDepth: number | undefined,
+): CallEdge['constructorArgument'] {
+  const method = callee.node;
+  if (
+    ts.isSourceFile(method) ||
+    ts.isConstructorDeclaration(method) ||
+    !ts.isClassLike(method.parent) ||
+    !ts.isCallExpression(call)
+  )
+    return () => undefined;
+  const constructor = method.parent.members.find(ts.isConstructorDeclaration);
+  const invoked = unwrapExpression(call.expression);
+  const receiver =
+    ts.isPropertyAccessExpression(invoked) || ts.isElementAccessExpression(invoked)
+      ? invoked.expression
+      : undefined;
+  const construction = receiver && constructionOf(receiver, checker);
+  if (
+    !constructor ||
+    !construction ||
+    checker.getResolvedSignature(construction)?.declaration !== constructor
+  )
+    return () => undefined;
+  const resolved = new Map<string, ResolvedResource | undefined>();
+  return (parameterIndex, propertyPath = []) => {
+    const key = `${parameterIndex}:${JSON.stringify(propertyPath)}`;
+    if (resolved.has(key)) return resolved.get(key);
+    const argument = construction.arguments?.[parameterIndex];
+    const resource =
+      argument && !ts.isSpreadElement(argument)
+        ? resolvePropertyPath(argument, propertyPath, expression =>
+            resolveResource(
+              expression,
+              call,
+              caller.sourceFile,
+              caller.scopes,
+              checker,
+              analyzedFiles,
+              maxResourceTraceDepth,
+              false,
+              facts,
+            ),
+          )
+        : undefined;
+    resolved.set(key, resource);
+    return resource;
+  };
+}
+
+/**
+ * Resolve the value a callee reached through `propertyPath` in an argument. The
+ * part of the path the argument's literals do not consume is appended to the
+ * caller's own parameter paths, so paths compose across call hops.
+ */
+function resolvePropertyPath(
+  argument: ts.Expression,
+  propertyPath: readonly string[],
+  resolve: (expression: ts.Expression) => ResolvedResource,
+): ResolvedResource {
+  const followed = followPropertyPath(argument, propertyPath);
+  return withRemainingPropertyPath(resolve(followed.expression), followed.remaining);
+}
+
+/** The `new` expression a receiver was built by, through `const` aliases. */
+function constructionOf(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+  depth = 0,
+): ts.NewExpression | undefined {
+  const value = unwrapExpression(expression);
+  if (ts.isNewExpression(value)) return value;
+  if (!ts.isIdentifier(value) || depth > 8) return undefined;
+  const declaration = checker.getSymbolAtLocation(value)?.valueDeclaration;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !declaration.initializer ||
+    !(ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const)
+  )
+    return undefined;
+  return constructionOf(declaration.initializer, checker, depth + 1);
+}
+
+function unwrapExpression(expression: ts.Expression): ts.Expression {
+  let current = expression;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isSatisfiesExpression(current)
+  )
+    current = current.expression;
+  return current;
+}
+
+function resolveArgument(
+  parameter: ts.ParameterDeclaration | undefined,
+  parameterIndex: number,
+  restElementIndex: number | null | undefined,
+  propertyPath: readonly string[],
+  firstSpreadArgumentIndex: number,
+  call: ts.CallExpression | ts.NewExpression,
+  caller: FunctionDraft,
+  callee: FunctionDraft,
+  checker: ts.TypeChecker,
+  analyzedFiles: ReadonlySet<ts.SourceFile>,
+  facts: AnalysisFacts,
   maxResourceTraceDepth: number | undefined,
 ): ResolvedResource | undefined {
   if (!parameter) return undefined;
@@ -342,42 +476,58 @@ function resolveArgument(
         ],
       },
       distance: { declarationLine: 0, scope: 0, file: 0, folder: 0 },
-      external: false,
+      global: false,
+      unknown: false,
       restElements: [],
+      propertyPaths: [],
       truncated: false,
     };
   if (parameter.dotDotDotToken && restElementIndex === null)
     return {
       name: parameter.name.getText(callee.sourceFile),
-      provenance: { confidence: 'unknown', origins: [{ kind: 'unknown' }] },
+      provenance: {
+        confidence: 'unknown',
+        origins: [{ kind: 'unknown', reason: 'unresolved' }],
+      },
       distance: { declarationLine: 0, scope: 0, file: 0, folder: 0 },
-      external: false,
+      global: false,
+      unknown: true,
       restElements: [],
+      propertyPaths: [],
       truncated: false,
     };
   const argumentIndex = parameterIndex + (restElementIndex ?? 0);
   if (firstSpreadArgumentIndex >= 0 && argumentIndex >= firstSpreadArgumentIndex)
     return undefined;
-  const argument = call.arguments[argumentIndex];
+  const argument = call.arguments?.[argumentIndex];
   if (argument && !ts.isSpreadElement(argument))
-    return resolveResource(
-      argument,
-      call,
-      caller.sourceFile,
-      caller.scopes,
-      checker,
-      analyzedFiles,
-      maxResourceTraceDepth,
+    return resolvePropertyPath(argument, propertyPath, expression =>
+      resolveResource(
+        expression,
+        call,
+        caller.sourceFile,
+        caller.scopes,
+        checker,
+        analyzedFiles,
+        maxResourceTraceDepth,
+        false,
+        facts,
+      ),
     );
-  if (parameter.initializer)
-    return resolveResource(
-      parameter.initializer,
-      parameter.initializer,
-      callee.sourceFile,
-      callee.scopes,
-      checker,
-      analyzedFiles,
-      maxResourceTraceDepth,
+  const initializer = parameter.initializer;
+  if (initializer)
+    return resolvePropertyPath(initializer, propertyPath, expression =>
+      resolveResource(
+        expression,
+        initializer,
+        callee.sourceFile,
+        callee.scopes,
+        checker,
+        analyzedFiles,
+        maxResourceTraceDepth,
+        false,
+        facts,
+      ),
     );
   return undefined;
 }

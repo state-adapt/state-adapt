@@ -1,3 +1,4 @@
+import * as ts from 'typescript';
 import {
   CommandHop,
   Distance,
@@ -19,6 +20,7 @@ import {
 } from './scoring';
 import { ResolvedResource } from './resource-resolution';
 import { distinctResourceOrigins, resourceDistanceRank } from './resource-provenance';
+import { locationOf } from './ast';
 
 export function expandCommands(
   fn: FunctionDraft,
@@ -71,7 +73,7 @@ export function expandCommands(
         truncated = true;
         break;
       }
-      const bound = bindParameterOrigins(command, edge.argument, scoring, apiPenalties);
+      const bound = bindParameterOrigins(command, edge, scoring, apiPenalties);
       if (isPrivateToBoundary(bound, target, functions)) continue;
       expanded.push(inheritCommand(bound, edge.hop, scoring));
     }
@@ -131,6 +133,17 @@ function isPrivateToBoundary(
   functions: Map<string, FunctionDraft>,
 ): boolean {
   const origins = command.resourceProvenance?.origins;
+  if (command.writesBinding)
+    return Boolean(
+      origins?.length &&
+        origins.every(
+          origin =>
+            origin.kind === 'declaration' &&
+            origin.location?.filePath === boundary.location.filePath &&
+            contains(boundary.location, origin.location),
+        ),
+    );
+
   const occurrence =
     command.callPath.find(hop => hop.caller === boundary.functionId)?.callLocation ??
     command.location;
@@ -211,9 +224,21 @@ function locationSize(location: SourceLocation): number {
   );
 }
 
+interface OriginBinding {
+  origins: ResourceOrigin[];
+  resources: ResolvedResource[];
+  bound: boolean;
+}
+
+/**
+ * Rebind parameter origins to what the caller supplied. A parameter of the callee
+ * is bound to the call's argument. A constructor parameter read through `this` in a
+ * method is bound to the argument of the `new` expression that built the receiver.
+ * Parameters of any other function are left for the call that supplies them.
+ */
 function bindParameterOrigins(
   command: CommandDraft,
-  argumentAt: CallEdge['argument'],
+  edge: CallEdge,
   scoring: ScoringConfig,
   apiPenalties: ReadonlyMap<string, number>,
 ): CommandDraft {
@@ -221,52 +246,64 @@ function bindParameterOrigins(
   if (!provenance?.origins.some(origin => origin.parameterIndex !== undefined))
     return command;
 
-  const origins = provenance.origins.flatMap(origin => {
-    if (origin.parameterIndex === undefined) return [origin];
-    return restElementIndexes(command, origin.parameterIndex).flatMap(
-      elementIndex =>
-        argumentAt(origin.parameterIndex ?? -1, elementIndex)?.provenance.origins ?? [
-          unknownOrigin(),
-        ],
-    );
-  });
-  const boundResources = provenance.origins
-    .filter(origin => origin.parameterIndex !== undefined)
-    .flatMap(origin =>
-      restElementIndexes(command, origin.parameterIndex ?? -1).map(elementIndex =>
-        argumentAt(origin.parameterIndex ?? -1, elementIndex),
-      ),
-    )
-    .filter((item): item is ResolvedResource => item !== undefined);
+  const owners = parameterOwners(edge.callee);
+  const bindings = provenance.origins.map(origin =>
+    bindOrigin(origin, command, edge, owners),
+  );
+  if (!bindings.some(binding => binding.bound)) return command;
+  const origins = bindings.flatMap(binding => binding.origins);
+  const boundResources = bindings.flatMap(binding => binding.resources);
+  const boundParameters = new Set(
+    provenance.origins.flatMap((origin, index) =>
+      bindings[index].bound && origin.location ? [locationKey(origin.location)] : [],
+    ),
+  );
   const distance = combinedResourceDistance(
     command,
     boundResources,
-    provenance.origins.some(origin => origin.parameterIndex === undefined),
+    bindings.some(binding => !binding.bound),
   );
-  const external =
-    Boolean(command.external) || origins.some(origin => origin.kind === 'external');
+  const resourceProvenance = provenanceFrom(origins);
+  const isGlobal = origins.some(origin => origin.kind === 'global');
+  const unknown = resourceProvenance.confidence !== 'proven';
   const scoreBreakdown = rebaseResourceScoreBreakdown(
     command.scoreBreakdown,
     distance,
-    external,
+    isGlobal,
+    unknown,
     !command.api || !apiPenalties.has(command.api),
     scoring,
   );
   const primary = worstResource(boundResources);
+  const { global: _global, ...withoutGlobal } = command;
+  void _global;
   return {
-    ...command,
+    ...withoutGlobal,
     ...(primary?.name ? { resource: primary.name } : {}),
     ...(primary?.declaration || command.declaration
       ? { declaration: primary?.declaration ?? command.declaration }
       : {}),
-    resourceProvenance: provenanceFrom(origins),
-    ...(external ? { external: true } : {}),
-    remote: external || distance.scope > 0 || distance.file > 0,
+    resourceProvenance,
+    ...(isGlobal ? { global: true } : {}),
+    remote: isGlobal || distance.scope > 0 || distance.file > 0,
     distance: replaceResourceDistance(command, distance),
     resourceDistance: distance,
     scoreBreakdown,
     score: scoreBreakdown.total,
-    restElements: boundResources.flatMap(resource => resource.restElements),
+    // Rest elements and paths of parameters this call does not supply wait for the
+    // call that does.
+    restElements: [
+      ...command.restElements.filter(
+        binding => !boundParameters.has(locationKey(binding.parameter)),
+      ),
+      ...boundResources.flatMap(resource => resource.restElements),
+    ],
+    propertyPaths: [
+      ...command.propertyPaths.filter(
+        binding => !boundParameters.has(locationKey(binding.parameter)),
+      ),
+      ...boundResources.flatMap(resource => resource.propertyPaths),
+    ],
     ...(command.resourceTraceTruncated ||
     boundResources.some(resource => resource.truncated)
       ? { resourceTraceTruncated: true }
@@ -274,18 +311,99 @@ function bindParameterOrigins(
   };
 }
 
+function bindOrigin(
+  origin: ResourceOrigin,
+  command: CommandDraft,
+  edge: CallEdge,
+  owners: ParameterOwners,
+): OriginBinding {
+  const unchanged = { origins: [origin], resources: [], bound: false };
+  const parameterIndex = origin.parameterIndex;
+  if (parameterIndex === undefined || !origin.location) return unchanged;
+  const parameter = locationKey(origin.location);
+  if (owners.callee.has(parameter)) {
+    const resources = restElementIndexes(command, parameter).flatMap(elementIndex =>
+      propertyPaths(command, parameter, elementIndex).map(path =>
+        edge.argument(parameterIndex, elementIndex, path),
+      ),
+    );
+    return {
+      origins: resources.flatMap(
+        resource => resource?.provenance.origins ?? [unknownOrigin()],
+      ),
+      resources: resources.filter((item): item is ResolvedResource => item !== undefined),
+      bound: true,
+    };
+  }
+  if (owners.constructor.has(parameter)) {
+    const resources = propertyPaths(command, parameter, undefined)
+      .map(path => edge.constructorArgument(parameterIndex, path))
+      .filter((item): item is ResolvedResource => item !== undefined);
+    return resources.length
+      ? {
+          origins: resources.flatMap(resource => resource.provenance.origins),
+          resources,
+          bound: true,
+        }
+      : unchanged;
+  }
+  return unchanged;
+}
+
+/**
+ * The distinct property paths a command reached one parameter through. Without a
+ * recorded path the command acts on the parameter value itself.
+ */
+function propertyPaths(
+  command: CommandDraft,
+  parameter: string,
+  elementIndex: number | null | undefined,
+): string[][] {
+  const paths = new Map<string, string[]>();
+  for (const binding of command.propertyPaths)
+    if (
+      locationKey(binding.parameter) === parameter &&
+      binding.elementIndex === elementIndex
+    )
+      paths.set(JSON.stringify(binding.path), binding.path);
+  return paths.size > 0 ? [...paths.values()] : [[]];
+}
+
+interface ParameterOwners {
+  callee: Set<string>;
+  constructor: Set<string>;
+}
+
+function parameterOwners(callee: FunctionDraft): ParameterOwners {
+  const keys = (parameters: readonly ts.ParameterDeclaration[] = []) =>
+    new Set(
+      parameters.map(parameter => locationKey(locationOf(parameter, callee.sourceFile))),
+    );
+  const node = callee.node;
+  if (ts.isSourceFile(node)) return { callee: new Set(), constructor: new Set() };
+  const constructor = ts.isClassLike(node.parent)
+    ? node.parent.members.find(ts.isConstructorDeclaration)
+    : undefined;
+  return { callee: keys(node.parameters), constructor: keys(constructor?.parameters) };
+}
+
+function locationKey(location: SourceLocation): string {
+  return `${location.filePath}:${location.start.line}:${location.start.column}`;
+}
+
 function restElementIndexes(
   command: CommandDraft,
-  parameterIndex: number,
+  parameter: string,
 ): Array<number | null | undefined> {
   const indexes = command.restElements
-    .filter(item => item.parameterIndex === parameterIndex)
+    .filter(item => locationKey(item.parameter) === parameter)
     .map(item => item.elementIndex);
-  return indexes.length > 0 ? indexes : [undefined];
+  // One element can be reached through several property paths.
+  return indexes.length > 0 ? [...new Set(indexes)] : [undefined];
 }
 
 function unknownOrigin(): ResourceOrigin {
-  return { kind: 'unknown' };
+  return { kind: 'unknown', reason: 'unresolved' };
 }
 
 function provenanceFrom(origins: ResourceOrigin[]): ResourceProvenance {

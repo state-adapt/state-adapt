@@ -46,7 +46,7 @@ describe('report CLI', () => {
     }
   });
 
-  it('applies framework defaults, overrides, and external penalties in reports', () => {
+  it('applies framework defaults, overrides, and global penalties in reports', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spaghetti-cli-policy-'));
     try {
       fs.writeFileSync(
@@ -70,7 +70,7 @@ export function run() { external(); }`,
         runCli(['.', '--json', '--config', 'spaghetti.json'], root).output,
       );
       expect(defaults.project.files[0].commands).toMatchObject([
-        { call: 'external', scoreBreakdown: { external: 100 }, score: 101 },
+        { call: 'external', scoreBreakdown: { global: 100 }, score: 101 },
       ]);
 
       fs.writeFileSync(
@@ -90,7 +90,7 @@ export function run() { external(); }`,
         overridden.project.files[0].commands.find(
           (command: { api?: string }) => command.api === 'Angular.bootstrapApplication',
         ),
-      ).toMatchObject({ score: 4, scoreBreakdown: { base: 4, external: 0 } });
+      ).toMatchObject({ score: 4, scoreBreakdown: { base: 4, global: 0 } });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

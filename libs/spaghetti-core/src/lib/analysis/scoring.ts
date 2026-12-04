@@ -26,6 +26,11 @@ export function locationStartKey(location: SourceLocation): string {
   return `${location.start.line}:${location.start.column}`;
 }
 
+/** Identifies a whole span. Nested expressions can share a start but not a span. */
+export function locationRangeKey(location: SourceLocation): string {
+  return `${locationStartKey(location)}-${location.end.line}:${location.end.column}`;
+}
+
 function contribution(
   factor: ScoreFactor,
   layer: string,
@@ -38,7 +43,8 @@ function contribution(
 export function directScoreBreakdown(
   kind: CommandKind,
   apiPenalty: number | undefined,
-  external: boolean,
+  isGlobal: boolean,
+  unknown: boolean,
   distance: Distance,
   functionSize: number,
   scoring: ScoringConfig,
@@ -72,13 +78,33 @@ export function directScoreBreakdown(
       scoring.sameFunctionDistanceWeight,
     ),
     contribution('function-size', 'origin', functionSize, scoring.functionSizeWeight),
-    {
-      factor: 'external',
-      layer: 'origin',
-      value: external && apiPenalty === undefined ? scoring.externalPenalty : 0,
-    },
+    ...originPenalties(isGlobal, unknown, apiPenalty === undefined, scoring),
   ];
   return breakdownFrom(contributions);
+}
+
+/**
+ * A global resource and an unidentified one are alternatives, never added
+ * together. A configured API penalty replaces both.
+ */
+function originPenalties(
+  isGlobal: boolean,
+  unknown: boolean,
+  applyPenalties: boolean,
+  scoring: ScoringConfig,
+): ScoreContribution[] {
+  return [
+    {
+      factor: 'global',
+      layer: 'origin',
+      value: applyPenalties && isGlobal ? scoring.globalPenalty : 0,
+    },
+    {
+      factor: 'unknown',
+      layer: 'origin',
+      value: applyPenalties && !isGlobal && unknown ? scoring.unknownPenalty : 0,
+    },
+  ];
 }
 
 function hopContributions(hop: CommandHop, scoring: ScoringConfig): ScoreContribution[] {
@@ -135,10 +161,17 @@ export function inheritScoreBreakdown(
 export function rebaseResourceScoreBreakdown(
   breakdown: ScoreBreakdown,
   distance: Pick<Distance, 'declarationLine' | 'scope' | 'file' | 'folder'>,
-  external: boolean,
-  applyExternalPenalty: boolean,
+  isGlobal: boolean,
+  unknown: boolean,
+  applyPenalties: boolean,
   scoring: ScoringConfig,
 ): ScoreBreakdown {
+  const [globalPenalty, unknownPenalty] = originPenalties(
+    isGlobal,
+    unknown,
+    applyPenalties,
+    scoring,
+  );
   const contributions = breakdown.contributions.map(item => {
     if (item.layer !== 'origin') return item;
     switch (item.factor) {
@@ -170,12 +203,10 @@ export function rebaseResourceScoreBreakdown(
           distance.folder,
           scoring.folderCrossingWeight,
         );
-      case 'external':
-        return {
-          factor: item.factor,
-          layer: item.layer,
-          value: external && applyExternalPenalty ? scoring.externalPenalty : 0,
-        };
+      case 'global':
+        return globalPenalty;
+      case 'unknown':
+        return unknownPenalty;
       default:
         return item;
     }
@@ -190,7 +221,8 @@ function breakdownFrom(contributions: ScoreContribution[]): ScoreBreakdown {
       .reduce((total, item) => total + item.value, 0);
   return {
     base: sum('base'),
-    external: sum('external'),
+    global: sum('global'),
+    unknown: sum('unknown'),
     declarationLineDistance: sum('declaration-line-distance'),
     functionCallDistance: sum('function-call-distance'),
     scopeCrossings: sum('scope-crossings'),

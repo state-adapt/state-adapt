@@ -1,34 +1,79 @@
 import * as ts from 'typescript';
-import { isFunction } from './ast';
+import { isFunction, locationOf } from './ast';
 
+/**
+ * A discarded call commands its receiver, or the called function value itself.
+ * Whether that resource is global is decided by tracing its origin, never by
+ * where the called implementation lives.
+ */
 export function discardedCall(
   call: ts.CallExpression,
   checker: ts.TypeChecker,
   recognizedApi: boolean,
 ) {
   const expression = unwrapExpression(call.expression as ts.Expression);
-  const externalImplementation = hasExternalImplementation(call, checker);
-  const callTarget = callReceiver(call.expression);
-  const externalMethod =
-    !ts.isIdentifier(expression) &&
-    externalImplementation &&
-    !recognizedApi &&
-    callTarget !== undefined &&
-    isThisMember(callTarget);
-  const receiver = externalMethod ? undefined : callTarget;
+  const signature = checker.getResolvedSignature(call)?.declaration;
+  const helper = staticHelperReceiver(call.expression, checker);
+  const target = helper ? firstArgument(call) : callReceiver(call.expression);
+  // Identify opaque operations by method symbol, not by overload or receiver spelling.
+  const method =
+    !ts.isIdentifier(expression) && !recognizedApi && hasExternalImplementation(signature)
+      ? checker.getSymbolAtLocation(expression)
+      : undefined;
+  const operation = method?.valueDeclaration ?? method?.declarations?.[0];
   return {
     kind: 'discarded-call' as const,
-    ...(receiver ? { target: receiver } : {}),
+    ...(target ? { target } : {}),
     call: callName(call.expression),
-    external: ts.isIdentifier(expression) ? externalImplementation : externalMethod,
+    ...(operation
+      ? { callTarget: locationOf(operation, operation.getSourceFile()) }
+      : {}),
   };
 }
 
-function isThisMember(expression: ts.Expression): boolean {
-  let current = unwrapExpression(expression);
-  while (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current))
-    current = unwrapExpression(current.expression);
-  return current.kind === ts.SyntaxKind.ThisKeyword;
+/** Default-library namespaces whose static methods act on their arguments. */
+const staticNamespaces = new Set(['JSON', 'Math', 'Reflect', 'Atomics', 'Intl']);
+
+/**
+ * True for a built-in constructor or namespace such as `Object`, `Promise` or
+ * `JSON`. A static call like `Object.assign(target, value)` acts on its
+ * arguments; the namespace itself is not a resource.
+ */
+export function isStaticNamespace(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
+): boolean {
+  const unwrapped = unwrapExpression(expression);
+  if (!ts.isIdentifier(unwrapped)) return false;
+  const declarations = checker.getSymbolAtLocation(unwrapped)?.declarations ?? [];
+  if (
+    declarations.length === 0 ||
+    !declarations.every(declaration => declaration.getSourceFile().hasNoDefaultLib)
+  )
+    return false;
+  return (
+    staticNamespaces.has(unwrapped.text) ||
+    checker.getTypeAtLocation(unwrapped).getConstructSignatures().length > 0
+  );
+}
+
+function staticHelperReceiver(
+  expression: ts.LeftHandSideExpression,
+  checker: ts.TypeChecker,
+): ts.Expression | undefined {
+  const unwrapped = unwrapExpression(expression as ts.Expression);
+  if (
+    (ts.isPropertyAccessExpression(unwrapped) ||
+      ts.isElementAccessExpression(unwrapped)) &&
+    isStaticNamespace(unwrapped.expression, checker)
+  )
+    return unwrapped.expression;
+  return undefined;
+}
+
+function firstArgument(call: ts.CallExpression): ts.Expression | undefined {
+  const argument = call.arguments[0];
+  return argument && !ts.isSpreadElement(argument) ? argument : undefined;
 }
 
 function callReceiver(expression: ts.LeftHandSideExpression): ts.Expression | undefined {
@@ -56,11 +101,7 @@ function callName(expression: ts.LeftHandSideExpression): string {
   return unwrapped.getText();
 }
 
-function hasExternalImplementation(
-  call: ts.CallExpression,
-  checker: ts.TypeChecker,
-): boolean {
-  const declaration = checker.getResolvedSignature(call)?.declaration;
+function hasExternalImplementation(declaration: ts.Signature['declaration']): boolean {
   if (!declaration || declaration.getSourceFile().isDeclarationFile) return true;
   return !isFunction(declaration) || !declaration.body;
 }

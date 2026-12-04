@@ -49,7 +49,7 @@ describe('spaghetti project-analysis', () => {
         declaration: { name: 'state', kind: 'variable' },
         remote: true,
       });
-      expect(command?.external).toBeUndefined();
+      expect(command?.global).toBeUndefined();
       expect(command?.declaration?.location.filePath).toMatch(/src\/a\/state\.ts$/);
       expect(command?.scoreBreakdown).toMatchObject({
         scopeCrossings: 1,
@@ -59,7 +59,7 @@ describe('spaghetti project-analysis', () => {
       expect(sameFolder).toMatchObject({
         distance: { declarationLine: 0, scope: 1, file: 1, folder: 0 },
       });
-      expect(sameFolder?.external).toBeUndefined();
+      expect(sameFolder?.global).toBeUndefined();
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

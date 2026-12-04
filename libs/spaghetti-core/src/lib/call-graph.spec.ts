@@ -27,6 +27,62 @@ function caller(resource: { value: number }) {
     expect(caller?.scoreBreakdown.declarationLineDistance).toBe(12);
   });
 
+  it('keeps commands on a project call result that start where the call starts', () => {
+    const result = analyzeFile(`let shared = { x: 0, items: [0] };
+function pick(state: { x: number; items: number[] }) { return state; }
+function assign() { pick(shared).x = 1; }
+function bump() { pick(shared).x++; }
+function append() { pick(shared).items.push(1); }
+function call() { pick(shared); }`);
+    const commandsOf = (name: string) =>
+      result.functions.find(fn => fn.name === name)?.commands ?? [];
+
+    // Each command is on `shared`, returned through `pick`.
+    expect(commandsOf('assign')).toEqual([
+      expect.objectContaining({
+        kind: 'property-assignment',
+        resource: 'pick(shared).x',
+      }),
+    ]);
+    expect(commandsOf('bump')).toEqual([
+      expect.objectContaining({ kind: 'increment', resource: 'pick(shared).x' }),
+    ]);
+    expect(commandsOf('append')).toEqual([
+      expect.objectContaining({
+        kind: 'discarded-call',
+        call: 'pick(shared).items.push',
+        resource: 'pick(shared).items',
+      }),
+    ]);
+    for (const name of ['assign', 'bump', 'append'])
+      expect(commandsOf(name)[0].resourceProvenance).toEqual({
+        confidence: 'proven',
+        origins: [expect.objectContaining({ kind: 'allocation' })],
+      });
+    // The discarded call itself is still replaced by what `pick` does, which is nothing.
+    expect(commandsOf('call')).toEqual([]);
+  });
+
+  it('does not resolve a method call to a project function with the same name', () => {
+    const result = analyzeFile(`let shared = { items: [0] };
+function push() {
+  shared.items.push(1);
+}
+function other() {
+  shared.items.push(2);
+}`);
+
+    for (const name of ['push', 'other'])
+      expect(result.functions.find(fn => fn.name === name)?.commands).toEqual([
+        expect.objectContaining({
+          kind: 'discarded-call',
+          call: 'shared.items.push',
+          resource: 'shared',
+          callPath: [],
+        }),
+      ]);
+  });
+
   it('terminates recursive graphs while retaining reachable direct commands once per path', () => {
     const result = analyzeFile(`function left() { window.left = 1; right(); }
 function right() { window.right = 1; left(); }`);

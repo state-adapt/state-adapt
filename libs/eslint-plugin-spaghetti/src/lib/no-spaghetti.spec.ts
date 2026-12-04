@@ -35,10 +35,22 @@ ruleTester.run('no-spaghetti command policy', rules['no-spaghetti'], {
     },
     {
       filename: typedScratch,
-      code: `declare function getState(): { value: number };
-function update() {
-  getState().value++;
-}`,
+      code: `declare function bootstrapApplication(component: unknown): Promise<void>;
+class Root {}
+bootstrapApplication(Root).catch(() => {});`,
+      options: [{ ...zeroWeights }],
+    },
+    {
+      // `createStore()` takes no inputs, so its result would be unknown.
+      filename: typedScratch,
+      code: `declare function createStore(): { count: number };
+function count() { createStore().count++; }`,
+      options: [
+        {
+          ...zeroWeights,
+          libraryResults: [{ functions: ['createStore'], returns: 'fresh' }],
+        },
+      ],
     },
     {
       filename: typedScratch,
@@ -69,7 +81,7 @@ function sortBooks(order: BookSortOrder, prop: BookSortProp, books: BookModel[])
     {
       filename: typedScratch,
       code: 'declare function external(): void; function run() { external(); }',
-      options: [{ ...zeroWeights, externalPenalty: 2, maxScore: 2 }],
+      options: [{ ...zeroWeights, globalPenalty: 2, maxScore: 2 }],
     },
     {
       filename: typedScratch,
@@ -111,7 +123,7 @@ function wrapper() { leaf(); }`,
       options: [
         {
           ...zeroWeights,
-          externalPenalty: 100,
+          globalPenalty: 100,
           maxScore: 5,
           apis: [{ name: 'External.call', calls: ['external'], penalty: 5 }],
         },
@@ -248,7 +260,7 @@ enableProdMode();`,
             kind: 'Discarded call',
             score: '5',
             maxScore: '0',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -274,7 +286,7 @@ function wrapper() { leaf(); }`,
             kind: 'Discarded call',
             score: '6',
             maxScore: '5',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -292,7 +304,7 @@ render();`,
             kind: 'Discarded call',
             score: '100',
             maxScore: '6',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -312,7 +324,30 @@ bootstrapApplication().catch(() => {});`,
             kind: 'Discarded call',
             score: '100',
             maxScore: '6',
-            reason: ': external target.',
+            reason: ': global resource.',
+          },
+        },
+        // Line 4 is fine: `.catch()` commands the fresh Promise that
+        // `bootstrapApplication()` returns.
+      ],
+    },
+    {
+      filename: typedScratch,
+      code: `declare function getState(): { value: number };
+function update() {
+  getState().value++;
+}`,
+      options: [{ ...zeroWeights }],
+      errors: [
+        {
+          // Mutating what an input-less accessor returns targets an unknown resource.
+          messageId: 'spaghetti',
+          line: 3,
+          data: {
+            kind: 'Increment',
+            score: '100',
+            maxScore: '6',
+            reason: ': unknown origin.',
           },
         },
       ],
@@ -325,13 +360,14 @@ bootstrapApplication().catch(() => {});`,
       options: [{ ...zeroWeights }],
       errors: [
         {
+          // Nothing in the program calls \`component\`, so \`onEvent\` is unknown.
           messageId: 'spaghetti',
           line: 2,
           data: {
             kind: 'Discarded call',
             score: '100',
             maxScore: '6',
-            reason: ': external target.',
+            reason: ': unknown origin.',
           },
         },
       ],
@@ -347,7 +383,7 @@ bootstrapApplication().catch(() => {});`,
             kind: 'Property assignment',
             score: '100',
             maxScore: '6',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -358,6 +394,20 @@ bootstrapApplication().catch(() => {});`,
 import api from 'external-package';
 function update() { api.write(); }`,
       options: [{ ...zeroWeights }],
+      errors: [{ messageId: 'spaghetti', line: 3 }],
+    },
+    {
+      // Without the entry, `entry` looks like it builds a new object.
+      filename: typedScratch,
+      code: `declare class Registry { private entries; entry(key: string): { count: number }; }
+declare const registry: Registry;
+function bump() { registry.entry('a').count++; }`,
+      options: [
+        {
+          ...zeroWeights,
+          libraryResults: [{ methods: ['Registry.entry'], returns: 'receiver' }],
+        },
+      ],
       errors: [{ messageId: 'spaghetti', line: 3 }],
     },
     {
@@ -454,16 +504,19 @@ function caller(value: { current: number }) { leaf(value); }`,
       filename: typedScratch,
       code: `function leaf(value: { current: number }) { value.current = 1; return value.current; }
 function caller(value: { current: number }) { return leaf(value); }`,
-      options: [{ ...zeroWeights, declarationLineDistanceWeight: 1, maxScore: 0 }],
+      // The rule stops adding once the limit is passed, and the unknown penalty is
+      // added last. A limit of 100 makes the full score visible.
+      options: [{ ...zeroWeights, declarationLineDistanceWeight: 1, maxScore: 100 }],
       errors: [
         {
+          // Nothing in the program calls \`caller\`, so the value it passes is unknown.
           messageId: 'spaghetti',
           line: 2,
           data: {
             kind: 'Property assignment',
-            score: '1',
-            maxScore: '0',
-            reason: '.',
+            score: '101',
+            maxScore: '100',
+            reason: ': unknown origin.',
           },
         },
       ],
@@ -479,7 +532,7 @@ function caller(value: { current: number }) { return leaf(value); }`,
             kind: 'Discarded call',
             score: '100',
             maxScore: '6',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -499,7 +552,7 @@ class Component {
             kind: 'Discarded call',
             score: '100',
             maxScore: '6',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -507,7 +560,7 @@ class Component {
     {
       filename: typedScratch,
       code: 'declare function external(): void; function run() { external(); }',
-      options: [{ ...zeroWeights, externalPenalty: 2, maxScore: 1 }],
+      options: [{ ...zeroWeights, globalPenalty: 2, maxScore: 1 }],
       errors: [
         {
           messageId: 'spaghetti',
@@ -515,7 +568,7 @@ class Component {
             kind: 'Discarded call',
             score: '2',
             maxScore: '1',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -526,7 +579,7 @@ class Component {
       options: [
         {
           ...zeroWeights,
-          externalPenalty: 100,
+          globalPenalty: 100,
           maxScore: 4,
           apis: [{ name: 'External.call', calls: ['external'], penalty: 5 }],
         },
@@ -538,7 +591,7 @@ class Component {
             kind: 'Discarded call',
             score: '5',
             maxScore: '4',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -548,7 +601,8 @@ class Component {
       code: 'const cache = makeCache(); function flush() { return cache.flush(); }',
       options: [
         {
-          maxScore: 0,
+          // High enough that the reported score includes the unknown penalty.
+          maxScore: 100,
           apis: [
             {
               name: 'Cache.flush',
@@ -561,12 +615,13 @@ class Component {
       ],
       errors: [
         {
+          // \`makeCache()\` has no inputs, so the cache it returns has no known source.
           messageId: 'spaghetti',
           data: {
             kind: 'API command',
-            score: '1',
-            maxScore: '0',
-            reason: '.',
+            score: '101',
+            maxScore: '100',
+            reason: ': unknown origin.',
           },
         },
       ],
@@ -588,7 +643,7 @@ const view = <button onClick={event => {
             kind: 'Discarded call',
             score: '3',
             maxScore: '0',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -617,7 +672,7 @@ const view = <button onClick={event => {
             kind: 'Discarded call',
             score: '4',
             maxScore: '0',
-            reason: ': external target.',
+            reason: ': global resource.',
           },
         },
       ],
@@ -657,11 +712,14 @@ export function mutateResource(): void {
 export function mutateNestedResource(): void {
   nestedState.value++;
 }`,
+      // Above the same-folder score of 31, so the reported score includes the
+      // folder crossing.
+      options: [{ maxScore: 60 }],
       errors: [
         {
           messageId: 'spaghetti',
           line: 4,
-          data: { kind: 'Increment', score: '31', maxScore: '6', reason: '.' },
+          data: { kind: 'Increment', score: '61', maxScore: '60', reason: '.' },
         },
       ],
     },

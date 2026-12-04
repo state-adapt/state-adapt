@@ -18,7 +18,7 @@ export function detectCommand(
       api?: string;
       recognizer?: string;
       call?: string;
-      external?: boolean;
+      callTarget?: SourceLocation;
     }
   | undefined {
   if (
@@ -241,7 +241,7 @@ export function callTarget(
 }
 
 export function directCallCommandLocation(
-  call: ts.CallExpression,
+  call: ts.CallExpression | ts.NewExpression,
   sourceFile: ts.SourceFile,
 ): SourceLocation | undefined {
   if (ts.isExpressionStatement(call.parent)) {

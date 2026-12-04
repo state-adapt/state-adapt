@@ -22,7 +22,8 @@ export function policyScore(
     breakdown.scopeCrossings,
     breakdown.fileCrossings,
     breakdown.folderCrossings,
-    breakdown.external,
+    breakdown.global,
+    breakdown.unknown,
   ]) {
     score += value;
     if (score > policy.maxScore) return { score, exceedsLimit: true };

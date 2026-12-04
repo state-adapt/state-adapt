@@ -19,18 +19,21 @@ import {
   callTarget,
   detectCommand,
   directCallCommandLocation,
+  isOuterExpression,
 } from './command-detection';
 import { functionName, isFunction, locationOf } from './ast';
 import { directScoreBreakdown, scoringConfig } from './scoring';
 import { collectImports } from './call-resolution';
 import { isJsxEventHandler, referencedJsxEventHandlers } from './jsx-context';
 import { resolveResource } from './resource-resolution';
+import { AnalysisFacts } from './analysis-facts';
 
 export function createFileDraft(
   sourceFile: ts.SourceFile,
   options: AnalysisOptions,
   checker: ts.TypeChecker,
   analyzedFiles: ReadonlySet<ts.SourceFile>,
+  facts: AnalysisFacts,
 ): FileDraft {
   const scopes = new Map<ts.Node, Scope>();
   buildScopes(sourceFile, { declarations: new Map() }, scopes, sourceFile);
@@ -47,6 +50,7 @@ export function createFileDraft(
     recognitionContext,
     checker,
     analyzedFiles,
+    facts,
   );
   if (module) functions.push(module);
   visitFunctions(
@@ -58,6 +62,7 @@ export function createFileDraft(
     recognitionContext,
     checker,
     analyzedFiles,
+    facts,
     jsxEventHandlers,
     functions,
   );
@@ -72,6 +77,7 @@ function createModuleDraft(
   recognitionContext: CommandRecognitionContext,
   checker: ts.TypeChecker,
   analyzedFiles: ReadonlySet<ts.SourceFile>,
+  facts: AnalysisFacts,
 ): FunctionDraft | undefined {
   const name = MODULE_FUNCTION_NAME;
   const location = locationOf(sourceFile, sourceFile);
@@ -89,6 +95,7 @@ function createModuleDraft(
     recognitionContext,
     checker,
     analyzedFiles,
+    facts,
     functionId,
     location.end.line,
     directCommands,
@@ -122,6 +129,7 @@ function visitFunctions(
   recognitionContext: CommandRecognitionContext,
   checker: ts.TypeChecker,
   analyzedFiles: ReadonlySet<ts.SourceFile>,
+  facts: AnalysisFacts,
   jsxEventHandlers: ReadonlySet<ts.FunctionLikeDeclaration>,
   output: FunctionDraft[],
 ): void {
@@ -143,6 +151,7 @@ function visitFunctions(
       recognitionContext,
       checker,
       analyzedFiles,
+      facts,
       functionId,
       size,
       directCommands,
@@ -175,6 +184,7 @@ function visitFunctions(
       recognitionContext,
       checker,
       analyzedFiles,
+      facts,
       jsxEventHandlers,
       output,
     ),
@@ -191,6 +201,7 @@ function collectFunctionBody(
   recognitionContext: CommandRecognitionContext,
   checker: ts.TypeChecker,
   analyzedFiles: ReadonlySet<ts.SourceFile>,
+  facts: AnalysisFacts,
   functionId: string,
   functionSize: number,
   commands: CommandDraft[],
@@ -213,12 +224,13 @@ function collectFunctionBody(
         scopes,
         checker,
         analyzedFiles,
+        facts,
         options,
         functionId,
         functionSize,
       ),
     );
-  if (ts.isCallExpression(node)) {
+  if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
     const target = callTarget(node.expression);
     calls.push({
       node,
@@ -239,6 +251,7 @@ function collectFunctionBody(
       recognitionContext,
       checker,
       analyzedFiles,
+      facts,
       functionId,
       functionSize,
       commands,
@@ -293,8 +306,8 @@ function collectAllocationEscapesAtNode(
     const symbol = checker.getSymbolAtLocation(node.name);
     if (symbol) aliases.set(symbol, trace(node.initializer));
   }
-  if (ts.isCallExpression(node))
-    for (const argument of node.arguments)
+  if (ts.isCallExpression(node) || ts.isNewExpression(node))
+    for (const argument of node.arguments ?? [])
       record(ts.isSpreadElement(argument) ? argument.expression : argument, node);
   if (
     ts.isBinaryExpression(node) &&
@@ -450,18 +463,29 @@ function createDirectCommand(
     api?: string;
     recognizer?: string;
     call?: string;
-    external?: boolean;
+    callTarget?: CommandDraft['callTarget'];
   },
   node: ts.Node,
   sourceFile: ts.SourceFile,
   scopes: Map<ts.Node, Scope>,
   checker: ts.TypeChecker,
   analyzedFiles: ReadonlySet<ts.SourceFile>,
+  facts: AnalysisFacts,
   options: AnalysisOptions,
   functionId: string,
   functionSize: number,
 ): CommandDraft {
   const location = locationOf(node, sourceFile);
+  let bindingTarget = detected.target;
+  while (bindingTarget && isOuterExpression(bindingTarget))
+    bindingTarget = bindingTarget.expression;
+  const writesBinding = Boolean(
+    bindingTarget &&
+      ts.isIdentifier(bindingTarget) &&
+      (detected.kind === 'assignment' ||
+        detected.kind === 'increment' ||
+        detected.kind === 'decrement'),
+  );
   const resolution = detected.target
     ? resolveResource(
         detected.target,
@@ -471,6 +495,8 @@ function createDirectCommand(
         checker,
         analyzedFiles,
         options.maxResourceTraceDepth,
+        writesBinding,
+        facts,
       )
     : undefined;
   const distance: Distance = {
@@ -491,14 +517,15 @@ function createDirectCommand(
     folder: distance.folder,
   };
   const scoring = scoringConfig(options);
-  const external = Boolean(detected.external || resolution?.external);
+  const isGlobal = Boolean(resolution?.global);
   const apiPenalty = detected.api
     ? apiConfiguration(options).penalties.get(detected.api)
     : undefined;
   const scoreBreakdown = directScoreBreakdown(
     detected.kind,
     apiPenalty,
-    external,
+    isGlobal,
+    Boolean(resolution?.unknown),
     distance,
     functionSize,
     scoring,
@@ -510,7 +537,9 @@ function createDirectCommand(
     callPath: [],
     distance,
     resourceDistance,
+    ...(writesBinding ? { writesBinding: true } : {}),
     restElements: resolution?.restElements ?? [],
+    propertyPaths: resolution?.propertyPaths ?? [],
     ...(resolution?.truncated ? { resourceTraceTruncated: true } : {}),
     score: scoreBreakdown.total,
     scoreBreakdown,
@@ -518,12 +547,13 @@ function createDirectCommand(
     ...(detected.api ? { api: detected.api } : {}),
     ...(detected.recognizer ? { recognizer: detected.recognizer } : {}),
     ...(detected.call ? { call: detected.call } : {}),
-    ...(external ? { external: true } : {}),
+    ...(detected.callTarget ? { callTarget: detected.callTarget } : {}),
+    ...(isGlobal ? { global: true } : {}),
     ...(resolution?.declaration ? { declaration: resolution.declaration } : {}),
     ...(resolution ? { resourceProvenance: resolution.provenance } : {}),
     remote: Boolean(
       resolution &&
-        (resolution.external ||
+        (resolution.global ||
           resolution.distance.scope > 0 ||
           resolution.distance.file > 0),
     ),

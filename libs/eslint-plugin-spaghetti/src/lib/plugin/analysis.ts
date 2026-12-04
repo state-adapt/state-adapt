@@ -15,6 +15,7 @@ function analysisOptions(options: RuleOptions): AnalysisOptions {
   const policy = commandPolicy(options);
   return {
     ...(options.apis ? { apis: options.apis } : {}),
+    ...(options.libraryResults ? { libraryResults: options.libraryResults } : {}),
     ...(Array.isArray(builtIns)
       ? { builtInRecognizers: builtIns as AnalysisOptions['builtInRecognizers'] }
       : {}),
@@ -36,7 +37,8 @@ function analysisOptions(options: RuleOptions): AnalysisOptions {
         delete: 0,
         'api-command': 0,
       },
-      externalPenalty: numberOption(options, 'externalPenalty', 100),
+      globalPenalty: numberOption(options, 'globalPenalty', 100),
+      unknownPenalty: numberOption(options, 'unknownPenalty', 100),
       declarationLineDistanceWeight: numberOption(
         options,
         'declarationLineDistanceWeight',

@@ -14,7 +14,7 @@ const lintScoring = {
   scopeCrossingWeight: 1,
   fileCrossingWeight: 30,
   folderCrossingWeight: 15,
-  externalPenalty: 100,
+  globalPenalty: 100,
 };
 
 describe('resource value provenance', () => {
@@ -43,7 +43,7 @@ export function sortBooks(
 
     expect(commands).toHaveLength(2);
     expect(commands?.map(command => command.score)).toEqual([0, 0]);
-    expect(commands?.every(command => command.external === undefined)).toBe(true);
+    expect(commands?.every(command => command.global === undefined)).toBe(true);
     expect(commands?.map(command => command.resourceProvenance)).toMatchObject([
       { confidence: 'proven', origins: [{ kind: 'allocation' }] },
       { confidence: 'proven', origins: [{ kind: 'allocation' }] },
@@ -69,10 +69,10 @@ export function sortBooks(
         origins: [{ kind: 'allocation', location: { start: { line: 2 } } }],
       },
     });
-    expect(command.external).toBeUndefined();
+    expect(command.global).toBeUndefined();
   });
 
-  it('does not launder an external value through a local alias', () => {
+  it('does not launder a global value through a local alias', () => {
     const command = analyzeFile(
       `declare const sharedBooks: number[];
 function run() {
@@ -85,11 +85,11 @@ function run() {
 
     expect(command).toMatchObject({
       resource: 'local',
-      external: true,
-      scoreBreakdown: { external: 100 },
+      global: true,
+      scoreBreakdown: { global: 100 },
       resourceProvenance: {
         confidence: 'proven',
-        origins: [{ kind: 'external', declaration: { name: 'sharedBooks' } }],
+        origins: [{ kind: 'global', declaration: { name: 'sharedBooks' } }],
       },
     });
   });
@@ -98,13 +98,16 @@ function run() {
     const command = analyzeFile(
       `function run(window: number[]) {
   window.sort();
+}
+function caller() {
+  run([]);
 }`,
       'shadow.ts',
       { scoring: lintScoring },
-    ).commands[0];
+    ).functions.find(fn => fn.name === 'run')?.commands[0];
 
-    expect(command.external).toBeUndefined();
-    expect(command.resourceProvenance).toMatchObject({
+    expect(command?.global).toBeUndefined();
+    expect(command?.resourceProvenance).toMatchObject({
       confidence: 'proven',
       origins: [
         {
@@ -116,7 +119,7 @@ function run() {
     });
   });
 
-  it('keeps unknown call results unknown instead of calling them external', () => {
+  it('penalizes results of calls with no inputs as unknown, not global', () => {
     const direct = analyzeFile(
       `declare function getBooks(): number[];
 function run() { return getBooks().sort(); }`,
@@ -134,22 +137,25 @@ function run() {
     ).commands[0];
 
     expect(direct).toMatchObject({
-      score: 0,
-      resourceProvenance: { confidence: 'unknown', origins: [{ kind: 'unknown' }] },
-    });
-    expect(direct.external).toBeUndefined();
-    expect(anchored).toMatchObject({
-      score: 1,
-      declaration: { name: 'books', kind: 'variable' },
+      score: 100,
+      scoreBreakdown: { global: 0, unknown: 100 },
       resourceProvenance: {
         confidence: 'unknown',
-        origins: [{ kind: 'unknown', declaration: { name: 'books' } }],
+        origins: [{ kind: 'unknown', reason: 'opaque-result' }],
       },
     });
-    expect(anchored.external).toBeUndefined();
+    expect(direct.global).toBeUndefined();
+    expect(anchored).toMatchObject({
+      scoreBreakdown: { global: 0, unknown: 100 },
+      resourceProvenance: {
+        confidence: 'unknown',
+        origins: [{ kind: 'unknown', reason: 'opaque-result' }],
+      },
+    });
+    expect(anchored.global).toBeUndefined();
   });
 
-  it('merges conditional origins without converting unknown paths to external', () => {
+  it('merges conditional origins without converting unknown paths to global', () => {
     const command = analyzeFile(
       `declare function maybeBooks(): number[];
 function run(condition: boolean, input: number[]) {
@@ -160,7 +166,7 @@ function run(condition: boolean, input: number[]) {
       { scoring: lintScoring },
     ).commands[0];
 
-    expect(command.external).toBeUndefined();
+    expect(command.global).toBeUndefined();
     expect(command.resourceProvenance).toMatchObject({ confidence: 'partial' });
     expect(command.resourceProvenance?.origins.map(origin => origin.kind).sort()).toEqual(
       ['allocation', 'unknown'],
@@ -197,7 +203,7 @@ function run(input: number[]) {
       { confidence: 'proven', origins: [{ kind: 'allocation' }] },
       { confidence: 'proven', origins: [{ kind: 'allocation' }] },
     ]);
-    expect(commands?.every(command => command.external === undefined)).toBe(true);
+    expect(commands?.every(command => command.global === undefined)).toBe(true);
     expect(commands?.[0].resourceProvenance?.origins[0].location?.start.line).toBe(2);
     expect(commands?.[1].resourceProvenance?.origins[0].location?.start.line).toBe(5);
   });
@@ -220,7 +226,7 @@ function run() { return consume(recursive()); }`,
       },
     ).commands.find(command => command.api === 'Test.consume');
 
-    expect(command?.external).toBeUndefined();
+    expect(command?.global).toBeUndefined();
     expect(command?.resourceProvenance).toMatchObject({
       confidence: 'unknown',
       origins: [{ kind: 'unknown' }],
