@@ -87,11 +87,17 @@ npm run release:registry:login
 npm run release:publish:local
 ```
 
+Example test applications (clone into a temporary directory or use a local checkout):
+
+- Angular: `https://github.com/mfp22/2023-fidelity-workshop` — start `npm run backend`, then run `npm test` (Cypress e2e).
+
 Add to the test application's `.npmrc`:
 
 ```ini
 @state-adapt:registry=http://127.0.0.1:4873
 ```
+
+Install all `@state-adapt/*` packages used by the test application in a single command (Verdaccio does not proxy `@state-adapt/*` upstream, so splitting runtime and dev installs can fail if older versions remain pinned):
 
 Angular:
 
@@ -101,8 +107,7 @@ npm install --save-exact --prefer-online \
   "@state-adapt/core@$VERSION" \
   "@state-adapt/rxjs@$VERSION" \
   "@state-adapt/angular@$VERSION" \
-  "@state-adapt/angular-router@$VERSION" &&
-npm install --save-dev --save-exact --prefer-online \
+  "@state-adapt/angular-router@$VERSION" \
   "@state-adapt/spaghetti-core@$VERSION" \
   "@state-adapt/eslint-plugin-spaghetti@$VERSION"
 ```
@@ -114,14 +119,13 @@ VERSION=$(npm view @state-adapt/core version --registry http://127.0.0.1:4873 --
 npm install --save-exact --prefer-online \
   "@state-adapt/core@$VERSION" \
   "@state-adapt/rxjs@$VERSION" \
-  "@state-adapt/react@$VERSION" &&
-npm install --save-dev --save-exact --prefer-online \
+  "@state-adapt/react@$VERSION" \
   "@state-adapt/spaghetti-core@$VERSION" \
   "@state-adapt/eslint-plugin-spaghetti@$VERSION"
 ```
 
-- Test the application.
-- Remove the `@state-adapt:registry` line from `.npmrc` when finished.
+- Test the application (for `2023-fidelity-workshop`: run `npm run backend` in one terminal and `npm test` in another).
+- Remove the `@state-adapt:registry` line from `.npmrc` (or delete the temporary clone) and stop the local registry when finished.
 
 ## Commit and tag
 
@@ -163,5 +167,25 @@ VERSION=$(node -p "require('./libs/core/package.json').version")
 git push origin HEAD
 git push origin "v$VERSION"
 ```
+
+## Verify from npm
+
+After publishing to npm, verify the published packages in the example application(s) (such as `https://github.com/mfp22/2023-fidelity-workshop`):
+
+- Ensure `.npmrc` does not point `@state-adapt` at the local registry (`127.0.0.1:4873`).
+- Install the newly published version from `https://registry.npmjs.org`:
+
+```bash
+VERSION=$(npm view @state-adapt/core version --registry https://registry.npmjs.org --prefer-online) &&
+npm install --save-exact --prefer-online --registry https://registry.npmjs.org \
+  "@state-adapt/core@$VERSION" \
+  "@state-adapt/rxjs@$VERSION" \
+  "@state-adapt/angular@$VERSION" \
+  "@state-adapt/angular-router@$VERSION" \
+  "@state-adapt/spaghetti-core@$VERSION" \
+  "@state-adapt/eslint-plugin-spaghetti@$VERSION"
+```
+
+- Run the end-to-end tests again (for `2023-fidelity-workshop`: `npm run backend` and `npm test`).
 
 Publish the matching documentation using [docs-publishing.md](./docs-publishing.md).
