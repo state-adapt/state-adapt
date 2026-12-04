@@ -1,3 +1,7 @@
+## 4.1.1
+
+- Bugfix(spaghetti): Ignore library call arguments whose types cannot match the result
+
 ## 4.1.0
 
 - Bugfix(spaghetti): Score commands by where their resources come from, not where the called code lives

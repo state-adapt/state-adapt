@@ -13,7 +13,11 @@ import { folderDistance } from './call-resolution';
 import { AnalysisFacts, emptyAnalysisFacts } from './analysis-facts';
 import { isStaticNamespace } from './call-metadata';
 import { configuredLibraryResult } from './library-results';
-import { resultMayComeFromReceiver, returnsPromiseOrObservable } from './receiver-types';
+import {
+  resultMayComeFromArgument,
+  resultMayComeFromReceiver,
+  returnsPromiseOrObservable,
+} from './receiver-types';
 import { distinctResourceOrigins, resourceDistanceRank } from './resource-provenance';
 import { resolveDeclaration, Scope } from './scopes';
 
@@ -1055,11 +1059,13 @@ function callbackArgumentOrigins(
  * 3. Otherwise the value derives from the call's most distant input: its receiver,
  *    its arguments (including values inside literal arguments) and whatever its
  *    callbacks return, as with selectors. The receiver is left out when the result
- *    cannot come from it (see `resultMayComeFromReceiver`), and a module namespace,
- *    as in `React.useState(0)`, is never an input. A call whose inputs are all
- *    primitives, like `useState(0)`, returns a value created right there, and a call
- *    with no inputs at all, like `useDispatch()`, can only return something it
- *    already held, so its result is unknown.
+ *    cannot come from it (see `resultMayComeFromReceiver`), non-callback arguments
+ *    are left out when their types cannot hold the result (see
+ *    `resultMayComeFromArgument`), and a module namespace, as in `React.useState(0)`,
+ *    is never an input. A call whose inputs are all ruled out, like `useState(0)` or
+ *    `fb.group({ name: ['', Validators.required] })`, returns a value created right
+ *    there, and a call with no inputs at all, like `useDispatch()`, can only return
+ *    something it already held, so its result is unknown.
  */
 function opaqueCallResult(call: ts.CallExpression, context: TraceContext): TraceResult {
   const configured = configuredResult(call, context);
@@ -1174,7 +1180,19 @@ function callInputs(
     }
     results.push(traceValue(value, next));
   };
-  call.arguments.forEach(visit);
+  call.arguments.forEach(argument => {
+    const value = unwrap(argument);
+    if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
+      visit(value);
+      return;
+    }
+    any = true;
+    if (purpose === 'result') {
+      const checked = ts.isSpreadElement(value) ? unwrap(value.expression) : value;
+      if (!resultMayComeFromArgument(checked, call, context.checker)) return;
+    }
+    visit(value);
+  });
   // What a call derives from its inputs is not a property path of them.
   return { results: results.map(result => extendPropertyPath(result, [null])), any };
 }

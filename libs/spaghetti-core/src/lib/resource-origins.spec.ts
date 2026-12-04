@@ -587,6 +587,73 @@ export function edit() {
       });
     });
 
+    it('ignore arguments whose types cannot hold the result, such as validators or lookup keys', () => {
+      const formsLibrary = `declare module '@angular/forms' {
+  export class Validators {
+    static required(control: unknown): Record<string, unknown> | null;
+  }
+  export class FormControl<T> { value: T; }
+  export class FormGroup<T> {
+    controls: T;
+    patchValue(value: Record<string, unknown>): void;
+  }
+  export class FormBuilder {
+    group<T extends Record<string, unknown>>(controls: T): FormGroup<{
+      [K in keyof T]: FormControl<string | null>;
+    }>;
+  }
+  export const fb: FormBuilder;
+}`;
+      const result = analyzeWithLibraries(
+        formsLibrary,
+        `import { fb, FormControl, Validators } from '@angular/forms';
+const sharedControl = new FormControl('');
+const byProgram = new WeakMap<{ id: string }, Map<string, number>>();
+export function edit() {
+  const form = fb.group({ title: ['', Validators.required] });
+  form.patchValue({ title: 'next' });
+}
+export function reuseControl() {
+  const form = fb.group({ title: sharedControl });
+  form.patchValue({ title: 'next' });
+}
+export function cache(program: { id: string }) {
+  const map = byProgram.get(program);
+  map?.set('a', 1);
+}`,
+      );
+      const edit = commandsOf(result, 'edit')[0];
+      const reuse = commandsOf(result, 'reuseControl')[0];
+      const cache = commandsOf(result, 'cache')[0];
+
+      // `Validators.required` is a validator function, not a FormGroup, so it does
+      // not make the created form global.
+      expect(penalties(edit)).toEqual(none);
+      expect(edit.resourceProvenance?.origins).toEqual([
+        expect.objectContaining({
+          kind: 'allocation',
+          location: expect.objectContaining({
+            start: expect.objectContaining({ line: 5 }),
+          }),
+        }),
+      ]);
+      // A shared FormControl passed into `group` still matches the FormGroup's type.
+      expect(penalties(reuse)).toEqual(none);
+      expect(reuse.resourceProvenance?.origins[0]).toMatchObject({
+        location: { start: { line: 2 } },
+      });
+      // `program` is only the WeakMap key, not the Map returned by `get`.
+      expect(penalties(cache)).toEqual(none);
+      expect(cache.resourceProvenance?.origins).toEqual([
+        expect.objectContaining({
+          kind: 'allocation',
+          location: expect.objectContaining({
+            start: expect.objectContaining({ line: 3 }),
+          }),
+        }),
+      ]);
+    });
+
     it('come from a receiver whose type holds them', () => {
       const command = commandsOf(
         analyzeWithLibraries(

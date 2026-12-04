@@ -86,6 +86,30 @@ export function resultMayComeFromReceiver(
   if (typeof checker.isTypeAssignableTo !== 'function') return true;
   const result = checker.getNonNullableType(checker.getTypeAtLocation(call));
   const held = checker.getNonNullableType(checker.getTypeAtLocation(receiver));
+  return cachedCanHold(held, result, checker);
+}
+
+/**
+ * Whether a library call's result could come from one of its arguments. Uses the same
+ * type check as `resultMayComeFromReceiver`: an argument whose type cannot hold the
+ * result (or a part of it, as `useState(initial)` returns `[S, setter]`) is ignored,
+ * so configuration values such as Angular's `Validators.required` or non-primitive
+ * map lookup keys do not taint a fresh or receiver-owned result. A class token such
+ * as `Store` in `inject(Store)` still matches through its `prototype` property.
+ */
+export function resultMayComeFromArgument(
+  argument: ts.Expression,
+  call: ts.CallExpression,
+  checker: ts.TypeChecker,
+): boolean {
+  if (typeof checker.isTypeAssignableTo !== 'function') return true;
+  const result = checker.getNonNullableType(checker.getTypeAtLocation(call));
+  const arg = checker.getNonNullableType(checker.getTypeAtLocation(argument));
+  if (flatten(result).every(isPrimitive) || flatten(arg).every(isPrimitive)) return false;
+  return cachedCanHold(arg, result, checker);
+}
+
+function cachedCanHold(held: ts.Type, result: ts.Type, checker: ts.TypeChecker): boolean {
   let byResult = cache.get(checker);
   if (!byResult) cache.set(checker, (byResult = new Map()));
   let answers = byResult.get(held);
