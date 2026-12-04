@@ -63,6 +63,33 @@ const recognitionProperties: Record<string, unknown> = {
       additionalProperties: false,
     },
   },
+  libraryResults: {
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['returns'],
+      properties: {
+        methods: { type: 'array', items: { type: 'string', minLength: 1 }, minItems: 1 },
+        functions: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          minItems: 1,
+        },
+        packages: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          minItems: 1,
+        },
+        returns: { enum: ['fresh', 'receiver', 'global'] },
+      },
+      anyOf: [
+        { required: ['methods'] },
+        { required: ['functions'] },
+        { required: ['packages'] },
+      ],
+      additionalProperties: false,
+    },
+  },
   builtInRecognizers: {
     type: 'array',
     uniqueItems: true,
@@ -79,7 +106,8 @@ export const noSpaghettiSchema = [
       scopeWeight: { type: 'number', minimum: 0 },
       fileWeight: { type: 'number', minimum: 0 },
       folderWeight: { type: 'number', minimum: 0 },
-      externalPenalty: { type: 'number', minimum: 0 },
+      globalPenalty: { type: 'number', minimum: 0 },
+      unknownPenalty: { type: 'number', minimum: 0 },
       crossFileAnalysis: { type: 'boolean' },
       maxCallDepth: { type: 'integer', minimum: 0 },
       maxCommandsPerFunction: { type: 'integer', minimum: 1 },

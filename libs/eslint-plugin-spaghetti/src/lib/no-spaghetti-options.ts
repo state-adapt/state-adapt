@@ -1,4 +1,4 @@
-import type { ApiDefinition } from '@state-adapt/spaghetti-core';
+import type { ApiDefinition, LibraryResultDefinition } from '@state-adapt/spaghetti-core';
 
 /**
  * Configures which commands the `@state-adapt/spaghetti/no-spaghetti` rule reports
@@ -19,7 +19,8 @@ import type { ApiDefinition } from '@state-adapt/spaghetti-core';
  *         "scopeWeight": 1,
  *         "fileWeight": 30,
  *         "folderWeight": 15,
- *         "externalPenalty": 100
+ *         "globalPenalty": 100,
+ *         "unknownPenalty": 100
  *       }
  *     ]
  *   }
@@ -74,13 +75,22 @@ export interface NoSpaghettiOptions {
    */
   folderWeight?: number;
   /**
-   * Sets the penalty added when a command's affected resource or implementation
-   * is proven to be outside the analyzed TypeScript program. Unknown value origins
-   * do not receive this penalty. Imports resolved to another analyzed file use file
-   * and folder weights instead.
-   * API-specific penalties can be configured with `apis`. Defaults to `100`.
+   * Sets the penalty added when a command's resource is global: shared state from
+   * outside the analyzed TypeScript program, such as `document`, `localStorage` or a
+   * store that a library exports. Its distance from the command cannot be measured,
+   * so this penalty stands in for it. Where the called implementation lives does not
+   * matter, and imports resolved to another analyzed file use file and folder
+   * weights instead. API-specific penalties can be configured with `apis`. Defaults
+   * to `100`.
    */
-  externalPenalty?: number;
+  globalPenalty?: number;
+  /**
+   * Sets the penalty added when a command's affected resource has an origin the
+   * analyzer cannot identify, such as a parameter that nothing in the program
+   * supplies or the result of `useDispatch()`. It is never added on top of
+   * `globalPenalty`. Defaults to `100`.
+   */
+  unknownPenalty?: number;
   /**
    * Determines whether a command found in another file is propagated back
    * through a resolved call and assessed at the caller. Setting this to `false`
@@ -111,6 +121,18 @@ export interface NoSpaghettiOptions {
    * the supported definition shapes and examples.
    */
   apis?: ApiDefinition[];
+  /**
+   * Says where the values that library calls return come from, for the calls the
+   * analyzer guesses wrong. Library code cannot be read, so the analyzer guesses
+   * from each call's inputs, the method's name and its types. Most guesses hold, and
+   * a project usually needs an entry for only a few methods of each library. Each
+   * entry matches methods, functions or whole packages and says whether their
+   * result is `fresh`, comes from the object the method is called on (`receiver`),
+   * or is `global`. These entries come before the built-in ones, which make
+   * `document.createElement` and `document.createElementNS` fresh. See
+   * {@link LibraryResultDefinition} for an example.
+   */
+  libraryResults?: LibraryResultDefinition[];
   /**
    * Selects the API-specific recognizer families used in addition to general
    * command detection. JavaScript collection, DOM mutation, and framework entry

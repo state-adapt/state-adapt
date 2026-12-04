@@ -45,15 +45,15 @@ function caller() {
   update(shared);
 }`);
     const direct = result.functions.find(fn => fn.name === 'update')?.commands ?? [];
-    expect(direct.map(command => [command.resource, Boolean(command.external)])).toEqual([
+    expect(direct.map(command => [command.resource, Boolean(command.global)])).toEqual([
       ['alias', false],
       ['param', false],
       ['param', false],
     ]);
     const inherited = result.functions.find(fn => fn.name === 'caller')?.commands ?? [];
-    expect(
-      inherited.map(command => [command.resource, Boolean(command.external)]),
-    ).toEqual([['shared', true]]);
+    expect(inherited.map(command => [command.resource, Boolean(command.global)])).toEqual(
+      [['shared', true]],
+    );
   });
 
   it('propagates writes to captured variables only across the relevant boundary', () => {

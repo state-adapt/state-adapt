@@ -11,32 +11,50 @@ function fixtureCommands(fixture: string, method: string, disableRecognizers = f
 }
 
 describe('issue #114: call targets', () => {
+  const penalty = (command: { scoreBreakdown: { global: number; unknown: number } }) =>
+    command.scoreBreakdown.global + command.scoreBreakdown.unknown;
+
   it.each([false, true])(
-    'classifies confirmed external methods without relying on this (recognizers disabled: %s)',
+    'decides global and unknown targets by resource origin, not by this (recognizers disabled: %s)',
     disableRecognizers => {
       const commands = fixtureCommands('origin', 'update', disableRecognizers);
       const byCall = new Map(commands.map(command => [command.call, command]));
-      for (const name of ['this.store.dispatch', 'store.dispatch', 'alias.dispatch']) {
-        expect(byCall.get(name)).toMatchObject({ scoreBreakdown: { external: 100 } });
-      }
+      const command = (name: string) => {
+        const found = byCall.get(name);
+        if (!found) throw new Error(`No command for ${name}`);
+        return found;
+      };
+
+      // Store is an interface here, so it cannot be an injection token: unknown.
+      for (const name of ['this.store.dispatch', 'store.dispatch', 'alias.dispatch'])
+        expect(command(name)).toMatchObject({
+          scoreBreakdown: { global: 0, unknown: 100 },
+          resourceProvenance: {
+            origins: [{ kind: 'unknown', reason: 'unsupplied-parameter' }],
+          },
+        });
+      // Subscribing commands the Observable, and an Observable that a library call
+      // returns is always fresh, whichever store or dialog it came from.
       for (const name of [
         "_store.select('example').subscribe",
         "this.store.select('example').subscribe",
         'this.dialogRef.afterClosed().subscribe',
-        "document.querySelector('main').scrollIntoView",
-      ]) {
-        expect(byCall.get(name)).toMatchObject({
-          scoreBreakdown: { external: 100 },
-          resourceProvenance: { confidence: 'unknown' },
+      ])
+        expect(command(name)).toMatchObject({
+          scoreBreakdown: { global: 0, unknown: 0 },
+          resourceProvenance: { origins: [{ kind: 'allocation' }] },
         });
-      }
-      for (const name of [
-        'this.items.push',
-        'this.selected.add',
-        'localInterface.mutate',
-      ]) {
-        expect(byCall.get(name)).toMatchObject({ scoreBreakdown: { external: 0 } });
-      }
+      // Nothing in the program calls `update`, so its parameter is unknown.
+      expect(penalty(command('localInterface.mutate'))).toBe(100);
+      // Derived from the global `document`.
+      expect(command("document.querySelector('main').scrollIntoView")).toMatchObject({
+        global: true,
+        scoreBreakdown: { global: 100, unknown: 0 },
+        resourceProvenance: { confidence: 'proven', origins: [{ kind: 'global' }] },
+      });
+      // Project fields and locals are scored by distance alone.
+      for (const name of ['this.items.push', 'this.selected.add', 'items.push'])
+        expect(penalty(command(name))).toBe(0);
       expect(commands).toContainEqual(
         expect.objectContaining({
           kind: 'property-assignment',

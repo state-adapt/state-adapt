@@ -14,11 +14,29 @@ definitions. An API definition can recognize a call and assign its leaf penalty;
 zero-penalty commands are discarded before propagation. Framework entry points
 have zero penalties by default and can be overridden by name.
 
-Scores have an additive `scoreBreakdown`. Configure command-kind bases, external
+Scores have an additive `scoreBreakdown`. Configure command-kind bases, global
 penalties, declaration-line distance, function-call distance, scope, file and
 folder crossings, same-function distance, and function size through
-`AnalysisOptions.scoring`. Commands whose target or implementation is outside the
-analyzed program receive an external penalty of `100` by default.
+`AnalysisOptions.scoring`. A command's penalty depends on where its resource comes
+from, never on where the called implementation lives. A global resource is shared
+state from outside the analyzed program, such as `document`, `localStorage` or a
+store that a library exports, and it receives a `globalPenalty` of `100` by default,
+because its distance from the command cannot be measured. The program's own
+module-level state is scored by distance instead. Resources whose origin cannot be
+identified, such as a parameter that nothing in the program supplies or the result
+of `useDispatch()`, receive an `unknownPenalty` of `100` by default instead, and
+each unknown origin records a `reason`. See "Resource origin decisions" in
+`spec.md` for the full rules.
+
+Library code cannot be read, so whether a library call returns a fresh value or
+global state is an educated guess. A `Promise` or an `Observable` is always treated
+as fresh, and any other result is guessed from the call's inputs, the method's name
+and its types. When a guess is wrong for a library,
+`AnalysisOptions.libraryResults` corrects it for every call to that method or
+function: its result can be declared `fresh`, taken from the object the method is
+called on (`receiver`), or `global`. One entry is built in, and it makes
+`document.createElement` fresh, because a new element belongs to nothing until it is
+inserted. A project's own entries come first, so they can replace it.
 
 Analysis is type-aware. `analyzeFile` creates a reusable in-memory TypeScript
 program, `analyzeProject` loads project compiler settings, and `analyzeProgram`
@@ -32,8 +50,10 @@ callee-owned allocations remain private until the allocation is stored somewhere
 externally reachable; later mutations continue through the call graph. Returning a
 fully constructed value alone does not expose its earlier mutations. Parameter
 mutations are rebound to caller arguments, and shared, captured, class, module,
-external, and unknown effects remain exportable. Unknown origins remain conservative
-effects without being mislabeled as external.
+global, and unknown effects remain exportable. Unknown origins are penalized
+separately from global ones and are never mislabeled as global. Method calls
+rebind constructor parameters read through `this` to the arguments of the `new`
+expression that built the receiver.
 
 Functions used as JSX event handlers expose neutral `jsxEventHandler` context.
 Core never removes a handler command from aggregate scores; consumer-specific

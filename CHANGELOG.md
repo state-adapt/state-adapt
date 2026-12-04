@@ -1,3 +1,7 @@
+## 4.1.0
+
+- Bugfix(spaghetti): Score commands by where their resources come from, not where the called code lives
+
 ## 4.0.1
 
 - Bugfix(spaghetti): Reduce project analysis time by 21x

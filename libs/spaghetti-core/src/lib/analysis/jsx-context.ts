@@ -14,6 +14,7 @@ export function stripFunctionDraft(fn: FunctionDraft): FunctionAnalysis {
       const {
         resourceDistance,
         restElements,
+        propertyPaths,
         resourceTraceTruncated,
         writesBinding,
         ...publicCommand
@@ -21,6 +22,7 @@ export function stripFunctionDraft(fn: FunctionDraft): FunctionAnalysis {
       void writesBinding;
       void resourceDistance;
       void restElements;
+      void propertyPaths;
       void resourceTraceTruncated;
       return publicCommand;
     }),

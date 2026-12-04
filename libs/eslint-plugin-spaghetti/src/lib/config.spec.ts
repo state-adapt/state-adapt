@@ -20,7 +20,7 @@ describe('typed configuration', () => {
     expect(schema[0].properties).not.toHaveProperty('declarationLineWeight');
     expect(schema[0].properties).not.toHaveProperty('sameFunctionWeight');
     expect(schema[0].properties).not.toHaveProperty('functionCallWeight');
-    expect(schema[0].properties['externalPenalty']).toEqual({
+    expect(schema[0].properties['globalPenalty']).toEqual({
       type: 'number',
       minimum: 0,
     });

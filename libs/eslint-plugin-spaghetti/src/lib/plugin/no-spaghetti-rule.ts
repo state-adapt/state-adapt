@@ -31,7 +31,11 @@ export const noSpaghetti = createRule(
           kind: commandLabels[command.kind],
           score: format(assessment.score),
           maxScore: format(policy.maxScore),
-          reason: command.external ? ': external target.' : '.',
+          reason: command.global
+            ? ': global resource.'
+            : command.scoreBreakdown.unknown > 0
+            ? ': unknown origin.'
+            : '.',
         });
       });
     });

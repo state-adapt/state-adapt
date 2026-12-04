@@ -12,6 +12,10 @@ export const sections: Section[] = [
       'RecognizedApiDefinition',
     ],
   },
+  {
+    name: 'Library results',
+    items: ['LibraryResultDefinition'],
+  },
 ].map(({ name, items }) => ({
   name,
   items: items.map(symbol => ({

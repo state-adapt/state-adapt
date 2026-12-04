@@ -17,7 +17,7 @@ bootstrapApplication().catch(() => {});`);
     const module = result.functions.find(fn => fn.name === '<module>');
 
     expect(module?.commands).toMatchObject([
-      { kind: 'discarded-call', call: 'enableProdMode', external: true },
+      { kind: 'discarded-call', call: 'enableProdMode', global: true },
       { kind: 'discarded-call', call: 'bootstrapApplication().catch' },
     ]);
   });
@@ -60,7 +60,7 @@ class AppComponent {
     expect(command).toMatchObject({
       kind: 'discarded-call',
       call: 'console.log',
-      external: true,
+      global: true,
       callPath: [{ callee: 'source.ts:doThing@1' }],
     });
   });
@@ -80,16 +80,16 @@ class AppComponent {
       distance: { declarationLine: 2, scope: 0, file: 0, folder: 0 },
       declaration: { name: 'state', kind: 'variable' },
     });
-    expect(commands?.[0].external).toBeUndefined();
+    expect(commands?.[0].global).toBeUndefined();
     expect(commands?.[1]).toMatchObject({
       resource: 'getState().value',
       distance: { declarationLine: 0, scope: 0, file: 0, folder: 0 },
       resourceProvenance: { confidence: 'unknown' },
     });
-    expect(commands?.[1].external).toBeUndefined();
+    expect(commands?.[1].global).toBeUndefined();
   });
 
-  it('traces injected project services and treats unavailable methods as external', () => {
+  it('traces injected project services and treats a library injection token as global', () => {
     const result = analyzeFile(`declare class ExternalService { mutate(): void; }
 class LocalService { mutate() { globalThis.value = 1; } }
 class Component {
@@ -110,16 +110,17 @@ class Component {
     expect(local).toMatchObject({
       kind: 'property-assignment',
       resource: 'globalThis',
-      external: true,
+      global: true,
       callPath: [expect.objectContaining({ callee: 'source.ts:mutate@2' })],
     });
     expect(external).toMatchObject({
       kind: 'discarded-call',
       call: 'this.external.mutate',
       resource: 'external',
-      external: true,
-      declaration: { name: 'external', kind: 'parameter' },
-      distance: { declarationLine: 4, scope: 0, file: 0, folder: 0 },
+      global: true,
+      // Nothing constructs Component, so \`external\` is injected by its declared class.
+      declaration: { name: 'ExternalService', kind: 'class' },
+      resourceProvenance: { confidence: 'proven', origins: [{ kind: 'global' }] },
     });
   });
 

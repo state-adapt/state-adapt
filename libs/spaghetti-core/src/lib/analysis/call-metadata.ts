@@ -1,6 +1,11 @@
 import * as ts from 'typescript';
 import { isFunction, locationOf } from './ast';
 
+/**
+ * A discarded call commands its receiver, or the called function value itself.
+ * Whether that resource is global is decided by tracing its origin, never by
+ * where the called implementation lives.
+ */
 export function discardedCall(
   call: ts.CallExpression,
   checker: ts.TypeChecker,
@@ -8,58 +13,67 @@ export function discardedCall(
 ) {
   const expression = unwrapExpression(call.expression as ts.Expression);
   const signature = checker.getResolvedSignature(call)?.declaration;
-  const receiver = callReceiver(call.expression);
-  const externalMethod =
-    !ts.isIdentifier(expression) &&
-    !!receiver &&
-    !recognizedApi &&
-    !!signature &&
-    isExternalMethod(signature);
-  // Use the method symbol, not the selected overload or the receiver spelling.
-  const method = externalMethod ? checker.getSymbolAtLocation(expression) : undefined;
+  const helper = staticHelperReceiver(call.expression, checker);
+  const target = helper ? firstArgument(call) : callReceiver(call.expression);
+  // Identify opaque operations by method symbol, not by overload or receiver spelling.
+  const method =
+    !ts.isIdentifier(expression) && !recognizedApi && hasExternalImplementation(signature)
+      ? checker.getSymbolAtLocation(expression)
+      : undefined;
   const operation = method?.valueDeclaration ?? method?.declarations?.[0];
   return {
     kind: 'discarded-call' as const,
-    ...(receiver ? { target: receiver } : {}),
+    ...(target ? { target } : {}),
     call: callName(call.expression),
     ...(operation
       ? { callTarget: locationOf(operation, operation.getSourceFile()) }
       : {}),
-    external: ts.isIdentifier(expression)
-      ? hasExternalImplementation(signature)
-      : externalMethod,
   };
 }
 
-// External implementation and receiver value provenance are different questions.
-function isExternalMethod(
-  declaration: NonNullable<ts.Signature['declaration']>,
+/** Default-library namespaces whose static methods act on their arguments. */
+const staticNamespaces = new Set(['JSON', 'Math', 'Reflect', 'Atomics', 'Intl']);
+
+/**
+ * True for a built-in constructor or namespace such as `Object`, `Promise` or
+ * `JSON`. A static call like `Object.assign(target, value)` acts on its
+ * arguments; the namespace itself is not a resource.
+ */
+export function isStaticNamespace(
+  expression: ts.Expression,
+  checker: ts.TypeChecker,
 ): boolean {
-  if (!hasExternalImplementation(declaration)) return false;
-  const source = declaration.getSourceFile();
-  if (!source.isDeclarationFile) {
-    let node: ts.Node | undefined = declaration;
-    while (
-      node &&
-      !(
-        ts.canHaveModifiers(node) &&
-        ts
-          .getModifiers(node)
-          ?.some(modifier => modifier.kind === ts.SyntaxKind.DeclareKeyword)
-      )
-    )
-      node = node.parent;
-    if (!node) return false;
-  }
-  const parent = declaration.parent;
-  // Native collection operations mutate their receiver, not the outside world.
-  return !(
-    source.hasNoDefaultLib &&
-    ts.isInterfaceDeclaration(parent) &&
-    ['Array', 'ReadonlyArray', 'Map', 'Set', 'WeakMap', 'WeakSet'].includes(
-      parent.name.text,
-    )
+  const unwrapped = unwrapExpression(expression);
+  if (!ts.isIdentifier(unwrapped)) return false;
+  const declarations = checker.getSymbolAtLocation(unwrapped)?.declarations ?? [];
+  if (
+    declarations.length === 0 ||
+    !declarations.every(declaration => declaration.getSourceFile().hasNoDefaultLib)
+  )
+    return false;
+  return (
+    staticNamespaces.has(unwrapped.text) ||
+    checker.getTypeAtLocation(unwrapped).getConstructSignatures().length > 0
   );
+}
+
+function staticHelperReceiver(
+  expression: ts.LeftHandSideExpression,
+  checker: ts.TypeChecker,
+): ts.Expression | undefined {
+  const unwrapped = unwrapExpression(expression as ts.Expression);
+  if (
+    (ts.isPropertyAccessExpression(unwrapped) ||
+      ts.isElementAccessExpression(unwrapped)) &&
+    isStaticNamespace(unwrapped.expression, checker)
+  )
+    return unwrapped.expression;
+  return undefined;
+}
+
+function firstArgument(call: ts.CallExpression): ts.Expression | undefined {
+  const argument = call.arguments[0];
+  return argument && !ts.isSpreadElement(argument) ? argument : undefined;
 }
 
 function callReceiver(expression: ts.LeftHandSideExpression): ts.Expression | undefined {

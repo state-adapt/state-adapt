@@ -9,6 +9,7 @@ import {
   MODULE_FUNCTION_NAME,
 } from './internal-types';
 import { isFunction, locationOf } from './ast';
+import { isOuterExpression } from './command-detection';
 import { defaultExportName, exportedName } from './recognizer-config';
 import { resolveDeclaration } from './scopes';
 
@@ -41,6 +42,9 @@ export function resolveCall(
     if (!binding?.namespace) return undefined;
     return resolveImportedFunction(binding.moduleName, call.name, callerFile, files);
   }
+  // A method name is not a variable in scope, so only a plain `name()` call can be
+  // looked up by name. Otherwise `items.push(1)` would reach a project `push`.
+  if (!isPlainCall(call.node)) return undefined;
   const imported = callerFile.imports.get(call.name);
   if (imported && !imported.namespace)
     return resolveImportedFunction(
@@ -60,6 +64,12 @@ export function resolveCall(
         candidate.location.start.line === resolution.declaration.location.start.line,
     ) ?? (candidates.length === 1 ? candidates[0] : undefined)
   );
+}
+
+function isPlainCall(call: ts.CallExpression | ts.NewExpression): boolean {
+  let callee: ts.Node = call.expression;
+  while (isOuterExpression(callee)) callee = callee.expression;
+  return ts.isIdentifier(callee);
 }
 
 function resolveImportedFunction(
