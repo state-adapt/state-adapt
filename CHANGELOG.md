@@ -1,5 +1,6 @@
 ## 4.1.1
 
+- Refactor(spaghetti): Unify default scoring across core, analyzer, and ESLint plugin with scope weight 3
 - Bugfix(spaghetti): Ignore library call arguments whose types cannot match the result
 
 ## 4.1.0

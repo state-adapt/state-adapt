@@ -3,7 +3,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as ts from 'typescript';
 
-import { AnalysisOptions, analyzeFile, analyzeProject } from './spaghetti-analysis';
+import {
+  AnalysisOptions,
+  analyzeFile,
+  analyzeProject,
+  defaultScoring,
+} from './spaghetti-analysis';
 import { CommandRecognizer } from './recognizers';
 
 describe('spaghetti scoring', () => {
@@ -72,10 +77,47 @@ function update() {
       scoring: { declarationLineDistanceWeight: 0, scopeCrossingWeight: 0 },
     }).functions.find(fn => fn.name === 'run')?.commands[0];
 
-    expect(unconfigured?.scoreBreakdown).toMatchObject({ base: 1, global: 100 });
-    expect(unconfigured?.score).toBe(101);
+    expect(unconfigured?.scoreBreakdown).toMatchObject({ base: 0, global: 100 });
+    expect(unconfigured?.score).toBe(100);
     expect(configured?.scoreBreakdown).toMatchObject({ base: 5, global: 0 });
     expect(configured?.score).toBe(5);
+  });
+
+  it('uses trace-based scoring defaults with zero base scores and scope weight 3', () => {
+    expect(defaultScoring).toEqual({
+      baseScores: {
+        'discarded-call': 0,
+        assignment: 0,
+        'property-assignment': 0,
+        increment: 0,
+        decrement: 0,
+        delete: 0,
+        'api-command': 0,
+      },
+      globalPenalty: 100,
+      unknownPenalty: 100,
+      declarationLineDistanceWeight: 1,
+      sameFunctionDistanceWeight: 0,
+      scopeCrossingWeight: 3,
+      fileCrossingWeight: 30,
+      folderCrossingWeight: 15,
+      functionCallDistanceWeight: 0,
+      functionSizeWeight: 0,
+    });
+    const [command] = analyzeFile(
+      `let shared = 0;
+function update() {
+  shared++;
+}`,
+      'defaults.ts',
+    ).commands;
+
+    expect(command.scoreBreakdown).toMatchObject({
+      base: 0,
+      declarationLineDistance: 2,
+      scopeCrossings: 3,
+      total: 5,
+    });
   });
 
   it('adds an immutable score layer for every inherited call', () => {

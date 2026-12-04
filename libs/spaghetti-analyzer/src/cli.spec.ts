@@ -38,8 +38,8 @@ describe('report CLI', () => {
         kind: 'api-command',
         api: 'Cache.flush',
         recognizer: 'custom:Cache.flush',
-        score: 7,
-        scoreBreakdown: { base: 5, scopeCrossings: 2 },
+        score: 8,
+        scoreBreakdown: { base: 5, scopeCrossings: 3 },
       });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -70,7 +70,7 @@ export function run() { external(); }`,
         runCli(['.', '--json', '--config', 'spaghetti.json'], root).output,
       );
       expect(defaults.project.files[0].commands).toMatchObject([
-        { call: 'external', scoreBreakdown: { global: 100 }, score: 101 },
+        { call: 'external', scoreBreakdown: { global: 100 }, score: 100 },
       ]);
 
       fs.writeFileSync(

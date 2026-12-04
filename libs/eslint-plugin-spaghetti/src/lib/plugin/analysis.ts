@@ -1,6 +1,7 @@
 import {
   analyzeProgram,
   AnalysisOptions,
+  defaultScoring,
   FileAnalysis,
 } from '@state-adapt/spaghetti-core';
 import { Rule } from 'eslint';
@@ -28,28 +29,33 @@ function analysisOptions(options: RuleOptions): AnalysisOptions {
     crossFileAnalysis: options['crossFileAnalysis'] !== false,
     maxCallBoundaryScore: policy.maxScore,
     scoring: {
-      baseScores: {
-        'discarded-call': 0,
-        assignment: 0,
-        'property-assignment': 0,
-        increment: 0,
-        decrement: 0,
-        delete: 0,
-        'api-command': 0,
-      },
-      globalPenalty: numberOption(options, 'globalPenalty', 100),
-      unknownPenalty: numberOption(options, 'unknownPenalty', 100),
+      ...defaultScoring,
+      globalPenalty: numberOption(options, 'globalPenalty', defaultScoring.globalPenalty),
+      unknownPenalty: numberOption(
+        options,
+        'unknownPenalty',
+        defaultScoring.unknownPenalty,
+      ),
       declarationLineDistanceWeight: numberOption(
         options,
         'declarationLineDistanceWeight',
-        1,
+        defaultScoring.declarationLineDistanceWeight,
       ),
-      sameFunctionDistanceWeight: 0,
-      scopeCrossingWeight: numberOption(options, 'scopeWeight', 1),
-      fileCrossingWeight: numberOption(options, 'fileWeight', 30),
-      folderCrossingWeight: numberOption(options, 'folderWeight', 15),
-      functionCallDistanceWeight: 0,
-      functionSizeWeight: 0,
+      scopeCrossingWeight: numberOption(
+        options,
+        'scopeWeight',
+        defaultScoring.scopeCrossingWeight,
+      ),
+      fileCrossingWeight: numberOption(
+        options,
+        'fileWeight',
+        defaultScoring.fileCrossingWeight,
+      ),
+      folderCrossingWeight: numberOption(
+        options,
+        'folderWeight',
+        defaultScoring.folderCrossingWeight,
+      ),
     },
   };
 }

@@ -29,7 +29,7 @@ describe('spaghetti reporting', () => {
     );
     expect(formatHumanReport(report)).toContain('Directories');
     expect(formatHumanReport(report)).toContain(
-      '[base=2, global=0, unknown=0, declaration=0.10',
+      '[base=0, global=0, unknown=0, declaration=1, calls=0, scope=3',
     );
   });
 

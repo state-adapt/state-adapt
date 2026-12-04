@@ -22,7 +22,7 @@ score produces a warning. In `.eslintrc.json`, the default policy is:
       {
         "maxScore": 6,
         "declarationLineDistanceWeight": 1,
-        "scopeWeight": 1,
+        "scopeWeight": 3,
         "fileWeight": 30,
         "folderWeight": 15,
         "globalPenalty": 100,
@@ -207,7 +207,7 @@ Defined in: [lib/no-spaghetti-options.ts:63](https://github.com/state-adapt/stat
 
 Multiplies the number of lexical scope boundaries crossed while tracing a
 command to the declaration it mutates or a call to the function it resolves.
-Counts accumulate along a resolved call chain. Defaults to `1` point per scope.
+Counts accumulate along a resolved call chain. Defaults to `3` points per scope.
 
 ***
 

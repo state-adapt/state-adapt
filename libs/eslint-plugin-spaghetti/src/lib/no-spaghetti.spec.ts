@@ -79,6 +79,18 @@ function sortBooks(order: BookSortOrder, prop: BookSortProp, books: BookModel[])
 }`,
     },
     {
+      // Default scopeWeight is 3: 1 scope crossing + 3 lines = 6 (at maxScore).
+      filename: typedScratch,
+      code: `function atDefaultScopeLimit(flag: boolean) {
+  let count = 0;
+  if (flag) {
+    // 1
+    count++;
+  }
+  return count;
+}`,
+    },
+    {
       filename: typedScratch,
       code: 'declare function external(): void; function run() { external(); }',
       options: [{ ...zeroWeights, globalPenalty: 2, maxScore: 2 }],
@@ -619,10 +631,30 @@ class Component {
           messageId: 'spaghetti',
           data: {
             kind: 'API command',
-            score: '101',
+            score: '103',
             maxScore: '100',
             reason: ': unknown origin.',
           },
+        },
+      ],
+    },
+    {
+      // Default scopeWeight is 3: 1 scope crossing + 4 lines = 7 (over maxScore 6).
+      filename: typedScratch,
+      code: `function overDefaultScopeLimit(flag: boolean) {
+  let count = 0;
+  if (flag) {
+    // 1
+    // 2
+    count++;
+  }
+  return count;
+}`,
+      errors: [
+        {
+          messageId: 'spaghetti',
+          line: 6,
+          data: { kind: 'Increment', score: '7', maxScore: '6', reason: '.' },
         },
       ],
     },
@@ -701,7 +733,7 @@ export function mutateResource(): void {
         {
           messageId: 'spaghetti',
           line: 4,
-          data: { kind: 'Increment', score: '31', maxScore: '6', reason: '.' },
+          data: { kind: 'Increment', score: '33', maxScore: '6', reason: '.' },
         },
       ],
     },
@@ -712,14 +744,14 @@ export function mutateResource(): void {
 export function mutateNestedResource(): void {
   nestedState.value++;
 }`,
-      // Above the same-folder score of 31, so the reported score includes the
+      // Above the same-folder score of 33, so the reported score includes the
       // folder crossing.
       options: [{ maxScore: 60 }],
       errors: [
         {
           messageId: 'spaghetti',
           line: 4,
-          data: { kind: 'Increment', score: '61', maxScore: '60', reason: '.' },
+          data: { kind: 'Increment', score: '63', maxScore: '60', reason: '.' },
         },
       ],
     },

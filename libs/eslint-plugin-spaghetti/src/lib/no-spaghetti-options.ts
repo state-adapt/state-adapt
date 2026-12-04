@@ -16,7 +16,7 @@ import type { ApiDefinition, LibraryResultDefinition } from '@state-adapt/spaghe
  *       {
  *         "maxScore": 6,
  *         "declarationLineDistanceWeight": 1,
- *         "scopeWeight": 1,
+ *         "scopeWeight": 3,
  *         "fileWeight": 30,
  *         "folderWeight": 15,
  *         "globalPenalty": 100,
@@ -58,7 +58,7 @@ export interface NoSpaghettiOptions {
   /**
    * Multiplies the number of lexical scope boundaries crossed while tracing a
    * command to the declaration it mutates or a call to the function it resolves.
-   * Counts accumulate along a resolved call chain. Defaults to `1` point per scope.
+   * Counts accumulate along a resolved call chain. Defaults to `3` points per scope.
    */
   scopeWeight?: number;
   /**
