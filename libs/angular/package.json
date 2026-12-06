@@ -1,7 +1,7 @@
 {
   "name": "@state-adapt/angular",
   "description": "Angular integration for StateAdapt state management.",
-  "version": "4.1.1",
+  "version": "4.1.2",
   "private": false,
   "homepage": "https://github.com/state-adapt/state-adapt",
   "author": "Mike Pearson",
@@ -21,7 +21,7 @@
   },
   "peerDependencies": {
     "@angular/core": ">=19.0.0",
-    "@state-adapt/rxjs": "4.1.1"
+    "@state-adapt/rxjs": "4.1.2"
   },
   "dependencies": {
     "tslib": "^2.3.0"
