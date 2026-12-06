@@ -346,7 +346,7 @@ And I have committed the work done up to now.
 
 ## Trace-based scoring defaults
 
-- Command scores model the effort required to trace cause and effect across `spaghetti-core`, `spaghetti-analyzer`, and `eslint-plugin-spaghetti`: base scores default to `0`, declaration-line distance defaults to `1`, lexical scope crossings to `3`, file crossings to `30`, directory edges to `15`, and global or unknown resource origins to `100`.
+- Command scores model the effort required to trace cause and effect across `spaghetti-core`, `spaghetti-analyzer`, and `eslint-plugin-spaghetti`: base scores default to `0`, declaration-line distance defaults to `0.4`, lexical scope crossings to `2`, file crossings to `30`, directory edges to `15`, and global or unknown resource origins to `100`.
 - Resolved calls extend the trace. Same-file calls accumulate call-to-declaration line distance; cross-file calls accumulate file and folder crossings. Calls have no fixed score merely for existing.
 - Direct references to resources in other analyzed files use the same file and folder units as resolved calls. Only global resources, which come from outside the analyzed program, receive the global penalty.
 - `maxScore` defaults to `6`; equal scores are allowed and higher scores are reported.

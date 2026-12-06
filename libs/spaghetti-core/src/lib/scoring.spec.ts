@@ -83,7 +83,7 @@ function update() {
     expect(configured?.score).toBe(5);
   });
 
-  it('uses trace-based scoring defaults with zero base scores and scope weight 3', () => {
+  it('uses trace-based scoring defaults with zero base scores, declaration weight 0.4, and scope weight 2', () => {
     expect(defaultScoring).toEqual({
       baseScores: {
         'discarded-call': 0,
@@ -96,9 +96,9 @@ function update() {
       },
       globalPenalty: 100,
       unknownPenalty: 100,
-      declarationLineDistanceWeight: 1,
+      declarationLineDistanceWeight: 0.4,
       sameFunctionDistanceWeight: 0,
-      scopeCrossingWeight: 3,
+      scopeCrossingWeight: 2,
       fileCrossingWeight: 30,
       folderCrossingWeight: 15,
       functionCallDistanceWeight: 0,
@@ -114,9 +114,9 @@ function update() {
 
     expect(command.scoreBreakdown).toMatchObject({
       base: 0,
-      declarationLineDistance: 2,
-      scopeCrossings: 3,
-      total: 5,
+      declarationLineDistance: 0.8,
+      scopeCrossings: 2,
+      total: 2.8,
     });
   });
 

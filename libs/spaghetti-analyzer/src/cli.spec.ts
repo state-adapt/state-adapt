@@ -38,8 +38,8 @@ describe('report CLI', () => {
         kind: 'api-command',
         api: 'Cache.flush',
         recognizer: 'custom:Cache.flush',
-        score: 8,
-        scoreBreakdown: { base: 5, scopeCrossings: 3 },
+        score: 7,
+        scoreBreakdown: { base: 5, scopeCrossings: 2 },
       });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

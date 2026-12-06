@@ -68,8 +68,18 @@ function sortBooks(order: BookSortOrder, prop: BookSortProp, books: BookModel[])
 }`,
     },
     {
+      // Default declarationLineDistanceWeight is 0.4: 15 lines * 0.4 = 6 (at maxScore).
       filename: typedScratch,
       code: `function atDefaultLimit(value: number) {
+
+
+
+
+
+
+
+
+
 
 
 
@@ -79,12 +89,20 @@ function sortBooks(order: BookSortOrder, prop: BookSortProp, books: BookModel[])
 }`,
     },
     {
-      // Default scopeWeight is 3: 1 scope crossing + 3 lines = 6 (at maxScore).
+      // Default scopeWeight is 2 and declarationLineDistanceWeight is 0.4:
+      // 1 scope crossing (2) + 10 lines (4) = 6 (at maxScore).
       filename: typedScratch,
       code: `function atDefaultScopeLimit(flag: boolean) {
   let count = 0;
   if (flag) {
     // 1
+    // 2
+    // 3
+    // 4
+    // 5
+    // 6
+    // 7
+    // 8
     count++;
   }
   return count;
@@ -296,7 +314,7 @@ function wrapper() { leaf(); }`,
           line: 2,
           data: {
             kind: 'Discarded call',
-            score: '6',
+            score: '5.40',
             maxScore: '5',
             reason: ': global resource.',
           },
@@ -432,8 +450,18 @@ function update() {
       errors: [{ messageId: 'spaghetti', line: 3, column: 3 }],
     },
     {
+      // Default declarationLineDistanceWeight is 0.4: 16 lines * 0.4 = 6.40 (over maxScore 6).
       filename: typedScratch,
       code: `function beyondDefaultLimit(value: number) {
+
+
+
+
+
+
+
+
+
 
 
 
@@ -445,10 +473,10 @@ function update() {
       errors: [
         {
           messageId: 'spaghetti',
-          line: 8,
+          line: 17,
           data: {
             kind: 'Increment',
-            score: '7',
+            score: '6.40',
             maxScore: '6',
             reason: '.',
           },
@@ -478,12 +506,12 @@ function update() {
     this.state.value++;
   }
 }`,
-      options: [{ maxScore: 1 }],
+      options: [{ maxScore: 0 }],
       errors: [
         {
           messageId: 'spaghetti',
           line: 4,
-          data: { kind: 'Increment', score: '2', maxScore: '1', reason: '.' },
+          data: { kind: 'Increment', score: '0.80', maxScore: '0', reason: '.' },
         },
       ],
     },
@@ -631,7 +659,7 @@ class Component {
           messageId: 'spaghetti',
           data: {
             kind: 'API command',
-            score: '103',
+            score: '102',
             maxScore: '100',
             reason: ': unknown origin.',
           },
@@ -639,13 +667,21 @@ class Component {
       ],
     },
     {
-      // Default scopeWeight is 3: 1 scope crossing + 4 lines = 7 (over maxScore 6).
+      // Default scopeWeight is 2 and declarationLineDistanceWeight is 0.4:
+      // 1 scope crossing (2) + 11 lines (4.40) = 6.40 (over maxScore 6).
       filename: typedScratch,
       code: `function overDefaultScopeLimit(flag: boolean) {
   let count = 0;
   if (flag) {
     // 1
     // 2
+    // 3
+    // 4
+    // 5
+    // 6
+    // 7
+    // 8
+    // 9
     count++;
   }
   return count;
@@ -653,8 +689,8 @@ class Component {
       errors: [
         {
           messageId: 'spaghetti',
-          line: 6,
-          data: { kind: 'Increment', score: '7', maxScore: '6', reason: '.' },
+          line: 13,
+          data: { kind: 'Increment', score: '6.40', maxScore: '6', reason: '.' },
         },
       ],
     },
@@ -673,7 +709,7 @@ const view = <button onClick={event => {
           line: 5,
           data: {
             kind: 'Discarded call',
-            score: '3',
+            score: '1.20',
             maxScore: '0',
             reason: ': global resource.',
           },
@@ -702,7 +738,7 @@ const view = <button onClick={event => {
           line: 7,
           data: {
             kind: 'Discarded call',
-            score: '4',
+            score: '1.60',
             maxScore: '0',
             reason: ': global resource.',
           },
@@ -733,7 +769,7 @@ export function mutateResource(): void {
         {
           messageId: 'spaghetti',
           line: 4,
-          data: { kind: 'Increment', score: '33', maxScore: '6', reason: '.' },
+          data: { kind: 'Increment', score: '32', maxScore: '6', reason: '.' },
         },
       ],
     },
@@ -744,14 +780,14 @@ export function mutateResource(): void {
 export function mutateNestedResource(): void {
   nestedState.value++;
 }`,
-      // Above the same-folder score of 33, so the reported score includes the
+      // Above the same-folder score of 32, so the reported score includes the
       // folder crossing.
       options: [{ maxScore: 60 }],
       errors: [
         {
           messageId: 'spaghetti',
           line: 4,
-          data: { kind: 'Increment', score: '63', maxScore: '60', reason: '.' },
+          data: { kind: 'Increment', score: '62', maxScore: '60', reason: '.' },
         },
       ],
     },

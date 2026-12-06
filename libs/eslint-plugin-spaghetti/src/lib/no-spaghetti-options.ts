@@ -15,8 +15,8 @@ import type { ApiDefinition, LibraryResultDefinition } from '@state-adapt/spaghe
  *       "warn",
  *       {
  *         "maxScore": 6,
- *         "declarationLineDistanceWeight": 1,
- *         "scopeWeight": 3,
+ *         "declarationLineDistanceWeight": 0.4,
+ *         "scopeWeight": 2,
  *         "fileWeight": 30,
  *         "folderWeight": 15,
  *         "globalPenalty": 100,
@@ -38,7 +38,7 @@ import type { ApiDefinition, LibraryResultDefinition } from '@state-adapt/spaghe
  * ```
  *
  * Here the resource declaration is one line from the command, so its score is
- * `1 × 1 = 1` and it is allowed. A resolved call to a command in another file
+ * `1 × 0.4 = 0.4` and it is allowed. A resolved call to a command in another file
  * or a direct reference to a resource in another file receives at least
  * `1 × 30 = 30`, so it is reported unless its API has a zero penalty.
  */
@@ -52,13 +52,13 @@ export interface NoSpaghettiOptions {
    * Multiplies the source-line distance from a command to the declaration it
    * mutates. For resolved calls in the same file, it also multiplies the line
    * distance from each call site to the called function's declaration. Lines 1 and
-   * 7 are six line-distance units. Defaults to `1` point per unit.
+   * 7 are six line-distance units. Defaults to `0.4` points per unit.
    */
   declarationLineDistanceWeight?: number;
   /**
    * Multiplies the number of lexical scope boundaries crossed while tracing a
    * command to the declaration it mutates or a call to the function it resolves.
-   * Counts accumulate along a resolved call chain. Defaults to `3` points per scope.
+   * Counts accumulate along a resolved call chain. Defaults to `2` points per scope.
    */
   scopeWeight?: number;
   /**

@@ -1,3 +1,7 @@
+## 4.1.2
+
+- Refactor(spaghetti): Change default declaration line weight to 0.4 and scope crossing weight to 2
+
 ## 4.1.1
 
 - Refactor(spaghetti): Unify default scoring across core, analyzer, and ESLint plugin with scope weight 3
