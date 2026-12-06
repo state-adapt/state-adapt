@@ -30,11 +30,13 @@ const activeLink = computed(() =>
 );
 
 const getVersionLinks = () => {
-  versionLinksRequest ??= fetch('/versions.json').then(async response => {
-    if (!response.ok) return [];
-    const published = (await response.json()) as Omit<VersionLink, 'href'>[];
-    return published.map(link => ({ ...link, href: link.link }));
-  });
+  versionLinksRequest ??= fetch('/versions.json', { cache: 'no-cache' }).then(
+    async response => {
+      if (!response.ok) return [];
+      const published = (await response.json()) as Omit<VersionLink, 'href'>[];
+      return published.map(link => ({ ...link, href: link.link }));
+    },
+  );
   return versionLinksRequest;
 };
 
