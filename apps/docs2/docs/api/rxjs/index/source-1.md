@@ -1,12 +1,12 @@
 ---
-definedIn: https://github.com/state-adapt/state-adapt/blob/main/libs/rxjs/src/lib/sources/source.function.ts#L44
+definedIn: https://github.com/state-adapt/state-adapt/blob/main/libs/rxjs/src/lib/sources/source.function.ts#L51
 ---
 
 # Function: source()
 
 > **source**\<`T`\>(`type`): `SourceFn`\<`T`\>
 
-Defined in: [libs/rxjs/src/lib/sources/source.function.ts:44](https://github.com/state-adapt/state-adapt/blob/main/libs/rxjs/src/lib/sources/source.function.ts#L44)
+Defined in: [libs/rxjs/src/lib/sources/source.function.ts:51](https://github.com/state-adapt/state-adapt/blob/main/libs/rxjs/src/lib/sources/source.function.ts#L51)
 
 `source` returns an object that extends an RxJS [Subject](https://rxjs.dev/guide/subject) with an extra `type: string` property, and is also callable directly.
  When using a `source`, you can provide a `type` argument, which will appear as the action type in Redux DevTools:
@@ -47,6 +47,10 @@ Defined in: [libs/rxjs/src/lib/sources/source.function.ts:44](https://github.com
  onAdd(1)
  // 1
  ```
+
+ > **Note (RxJS 6 & 7):** Call `.asObservable()` when passing a `source` as the last
+ > argument to `withLatestFrom`, `combineLatestWith`, `zip`, `zipWith`, or variadic
+ > `combineLatest`/`forkJoin` (e.g. `a$.pipe(withLatestFrom(b$.asObservable()))`).
 
 ## Type Parameters
 

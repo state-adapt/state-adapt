@@ -1,3 +1,7 @@
+## 4.1.3
+
+- Bugfix(rxjs): Make source work with RxJS combinators and operators
+
 ## 4.1.2
 
 - Refactor(spaghetti): Change default declaration line weight to 0.4 and scope crossing weight to 2
