@@ -216,6 +216,10 @@ function getGuideSidebar(): DefaultTheme.SidebarItem[] {
           text: 'Practice',
           link: 'practice',
         },
+        {
+          text: 'Effects (Sinks)',
+          link: 'effects',
+        },
       ],
     },
     {
