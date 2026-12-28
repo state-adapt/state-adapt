@@ -1,5 +1,6 @@
 import { writeFileSync } from 'fs';
 import angularConfig from './docs/api/angular/index/symbol.paths';
+import angularRouterConfig from './docs/api/angular-router/index/symbol.paths';
 import adaptersConfig from './docs/api/core/adapters/symbol.paths';
 import coreConfig from './docs/api/core/src/symbol.paths';
 import eslintSpaghettiConfig from './docs/api/eslint-plugin-spaghetti/index/symbol.paths';
@@ -33,6 +34,7 @@ function createMdFromContent(dir: string, paths: ReturnType<typeof angularConfig
 }
 
 createMdFromContent('./docs/api/angular/index', angularConfig.paths());
+createMdFromContent('./docs/api/angular-router/index', angularRouterConfig.paths());
 createMdFromContent('./docs/api/core/adapters', adaptersConfig.paths());
 createMdFromContent('./docs/api/core/src', coreConfig.paths());
 createMdFromContent(

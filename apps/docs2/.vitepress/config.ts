@@ -14,6 +14,7 @@ import rxjsPaths from '../docs/api/rxjs/index/symbol.paths';
 import spaghettiCorePaths from '../docs/api/spaghetti-core/index/symbol.paths';
 import spaghettiAnalyzerPaths from '../docs/api/spaghetti-analyzer/index/symbol.paths';
 import angularPaths from '../docs/api/angular/index/symbol.paths';
+import angularRouterPaths from '../docs/api/angular-router/index/symbol.paths';
 import reactPaths from '../docs/api/react/index/symbol.paths';
 import apiPackages from '../docs/api/packages.json';
 import { Section } from 'section-paths';
@@ -318,6 +319,12 @@ function getApiSidebar(): DefaultTheme.SidebarItem[] {
       link: packageLink('@state-adapt/angular'),
       collapsed: true,
       items: [...getLibSectionItems(angularPaths.sections())],
+    },
+    {
+      text: '@state-adapt/angular-router',
+      link: packageLink('@state-adapt/angular-router'),
+      collapsed: true,
+      items: [...getLibSectionItems(angularRouterPaths.sections())],
     },
     {
       text: '@state-adapt/react',

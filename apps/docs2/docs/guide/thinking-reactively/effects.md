@@ -312,7 +312,7 @@ Because of that, routing splits cleanly into two kinds of changes, each with its
 
 ### User-Initiated Navigation
 
-As noted at the end of [Imperative Conditioning](./imperative-conditioning#the-last-fundamental-limitation), modern frameworks already require a single imperative trigger from the template before entering reactive flow, and links are the web's built-in version of that boundary. When a user clicks a link (or triggers a link-backed control like a dynamic search link or paginator), the template declares the next URL directly as a reactive expression, and the user is directly triggering that transition—it isn't an asynchronous effect firing out of nowhere, so it's not as confusing as most imperative code.
+As noted at the end of [Imperative Conditioning](./imperative-conditioning#the-last-fundamental-limitation), modern frameworks already require a single imperative trigger from the template before entering reactive flow, and links are the web's built-in version of that boundary. When a user clicks a link (or triggers a link-backed control like a dynamic search link or paginator), the template declares the next URL directly, and the user is directly triggering that transition—it isn't an asynchronous effect firing out of nowhere, so it's not as confusing as most imperative code.
 
 ### Automatic Redirects
 
@@ -322,14 +322,14 @@ Scattering `router.navigate(...)` across event handlers or effects breaks single
 
 The goal is to split ownership to where it belongs. With Angular Router, each URL segment is already defined in a route config—that config owns what the segment can be, and with redirects it declares how it can change. Since we already have to maintain that description, we should complete it and make it canonical. Instead of letting a route component command an imperative redirect, the component declares only what it owns: its own state or lifecycle events, like a form succeeding or a workflow being canceled. The route config owns its reaction to those events. If you want to know why a URL segment has its current value, you don't have to search the whole codebase for every reference to the `router.navigate` method. There is only one place to look, and it directly references everything that can affect it spontaneously.
 
-You can achieve this ownership split with a small generic helper (`transitions`) read by a directive on `<router-outlet libRouteTransitions />`:
+You can achieve this ownership split with a small generic helper (`navigations`) read by a directive on `<router-outlet saRouteNavigations />`:
 
 ```ts
 export const routes: Routes = [
   {
     // Componentless parent: applies while any child route is active
     path: '',
-    data: transitions(
+    data: navigations(
       () => inject(AuthService).loggedOut$.pipe(map(() => '/')),
     ),
     children: [
@@ -337,7 +337,7 @@ export const routes: Routes = [
         path: 'checkout',
         component: CheckoutComponent,
         canActivate: [redirectUnless(() => inject(AuthService).signedIn$, '/login')],
-        data: transitions<CheckoutComponent>(
+        data: navigations<CheckoutComponent>(
           // Reacts to the routed component's own lifecycle event
           ({ component }) =>
             component.completedOrder$.pipe(map(order => ['/orders', order.id])),
@@ -355,7 +355,7 @@ export const routes: Routes = [
 ];
 ```
 
-Notice what moved: `CheckoutComponent` no longer decides where the app goes next. It only exposes its own lifecycle (`completedOrder$`), while the route config owns the transition from `/checkout` to `/orders/:id`, right next to the routes themselves.
+Notice what moved: `CheckoutComponent` no longer decides where the app goes next. It only exposes its own lifecycle (`completedOrder$`), while the route config owns the navigation from `/checkout` to `/orders/:id`, right next to the routes themselves.
 
 ## Wrapping Other Imperative APIs
 

@@ -1,3 +1,7 @@
+## 4.2.0
+
+- Feature(angular-router): Add `navigations` helper and `RouteNavigationsDirective` for declarative route navigations
+
 ## 4.1.3
 
 - Bugfix(rxjs): Make source work with RxJS combinators and operators

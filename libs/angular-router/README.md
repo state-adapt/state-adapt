@@ -1,6 +1,6 @@
-# angular-router
+# @state-adapt/angular-router
 
-This library was generated with [Nx](https://nx.dev).
+Angular Router utilities for declarative route navigations.
 
 ## Running unit tests
 
